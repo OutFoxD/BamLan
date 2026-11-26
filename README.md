@@ -1,0 +1,88 @@
+# BamLan
+
+A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks to the printer directly over your Wi-Fi: no cloud, no account.
+
+- Live status: progress, layers, time left and ETA, current step, errors (HMS codes link to the Bambu wiki)
+- Camera: X1 / P2 / H2 (RTSPS) and P1 / A1 (JPEG stream), with full screen
+- Controls: pause, resume, stop, chamber light, speed profile, nozzle and bed temperature, fans, jog and home, extrude and retract
+- AMS: spool colours, material, remaining filament, humidity
+- Several printers at once, plus a built-in demo printer
+
+Built with Expo SDK 58, Expo Router and TypeScript.
+
+## Printer setup
+
+On the printer's screen:
+
+1. Turn on **LAN Only** mode and note the **access code** (8 characters) shown with it.
+2. Turn on **Developer Mode** (only on newer firmware; the switch appears below LAN Only). Without it, the printer only accepts signed commands, so the status may show but the controls won't work.
+3. X1 / P2 / H2: turn on **LAN Mode Liveview** for the camera.
+4. Note the **IP address** and **serial number**. A fixed IP (DHCP reservation in your router) saves headaches.
+
+## Running it
+
+Expo Go **can't** run this app: the printer only speaks MQTT over raw TLS (port 8883, self-signed certificate) and Expo Go has no raw sockets. Use a development build instead. It's the same workflow, you just build the app shell once.
+
+```bash
+npm install
+
+# Option A: build in the cloud, then install the APK on your phone
+npx eas-cli@latest build -p android --profile development
+
+# Option B: build locally (needs Android Studio / SDK, phone connected via USB)
+npx expo run:android
+
+# then, for hot reload like Expo Go:
+npm start
+```
+
+A standalone APK that doesn't need the dev server: `npx eas-cli@latest build -p android --profile preview`.
+
+`npm run web` opens a browser preview that only runs the demo printer, since browsers have no raw sockets either.
+
+## How it talks to the printer
+
+| What | How |
+| --- | --- |
+| Status and commands | MQTT 3.1.1 over TLS, port 8883. User `bblp`, password is the access code. Subscribe `device/<serial>/report`, publish to `device/<serial>/request`. |
+| X1 / P2 / H2 camera | `rtsps://bblp:<code>@<ip>:322/streaming/live/1` |
+| P1 / A1 camera | TLS on port 6000: an 80-byte auth packet, then 16-byte header + JPEG frames |
+
+The MQTT client is a small hand-written one (`src/lib/net/mqtt.ts`) on top of `react-native-tcp-socket`, with certificate checks off for the printer's self-signed cert. X1 printers send full reports; P1 and A1 send deltas, which `src/lib/bambu/state.ts` merges.
+
+The camera has four modes (per printer, in its settings):
+
+- **Auto**: for RTSPS printers, the app terminates TLS itself and hands the video player (libVLC via `expo-libvlc-player`) a plain `rtsp://127.0.0.1` URL. P1 / A1 use the JPEG stream.
+- **Direct**: libVLC opens `rtsps://` itself and certificate prompts are auto-accepted. Try this if Auto shows no picture.
+- **Custom URL**: any stream, e.g. a go2rtc or mediamtx restream on your network.
+- **Off**
+
+## Project layout
+
+```
+src/app/            screens (Expo Router): printer list, printer detail, add/edit
+src/components/     UI: job panel, camera, temps, fans, AMS, jog, sheets
+src/lib/net/        byte helpers, minimal MQTT client, TLS sockets (+ web stub)
+src/lib/bambu/      models, commands, report merging/normalising, connection, demo printer
+src/lib/camera/     P1/A1 JPEG stream
+src/store/          saved printers (AsyncStorage) + access codes (SecureStore)
+test/               protocol tests against a fake TLS "printer"
+```
+
+## Checks
+
+```bash
+npm run typecheck
+npx expo lint
+npm run test:protocol   # MQTT client + connection + parsing against a TLS MQTT broker posing as a printer
+```
+
+## Not done yet
+
+- Reprint from SD card (needs an implicit-FTPS client for port 990)
+- Notification when a print finishes (needs a background task or foreground service)
+- Second nozzle on the H2D, AMS slot controls (load, unload, edit filament)
+- Only tested against a simulated printer so far. iOS builds but is untested.
+- Android 17: once the app targets SDK 37 it must request `ACCESS_LOCAL_NETWORK` at runtime. Expo SDK 58 targets 36, which still has LAN access implicitly.
+
+Protocol details are thanks to the community reverse-engineering in [ha-bambulab](https://github.com/greghesp/ha-bambulab) and [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI).

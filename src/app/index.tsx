@@ -1,0 +1,149 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { BuildColumn } from '@/components/BuildColumn';
+import { Header, IconButton } from '@/components/Header';
+import { Btn, Dot, Txt } from '@/components/ui';
+import type { PrinterConfig } from '@/lib/bambu/connection';
+import { isActive } from '@/lib/bambu/state';
+import { duration, jobColor, STATE_LABEL } from '@/lib/format';
+import { printers, useLink, usePrinterConfigs, useSnapshot } from '@/store/printers';
+import { C, R, S } from '@/theme/tokens';
+
+export default function Home() {
+  const list = usePrinterConfigs();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View style={styles.screen}>
+      <Header
+        title="Printers"
+        right={list.length ? <IconButton icon="plus" label="Add printer" onPress={() => router.push('/edit')} /> : null}
+      />
+      <ScrollView contentContainerStyle={{ padding: S.l, paddingBottom: insets.bottom + S.xxl, gap: S.m }}>
+        {list.length ? list.map((c) => <PrinterRow key={c.id} config={c} />) : <Empty />}
+      </ScrollView>
+    </View>
+  );
+}
+
+function PrinterRow({ config }: { config: PrinterConfig }) {
+  const link = useLink(config.id);
+  const snap = useSnapshot(link);
+  const p = snap.printer;
+  const color = jobColor(snap);
+  const online = snap.status === 'online' && !!p;
+
+  let line: string;
+  if (!online) line = snap.status === 'connecting' ? 'Connecting…' : snap.error ?? 'Offline';
+  else if (isActive(p.state) && p.remainingMin > 0) line = `${STATE_LABEL[p.state]}, ${duration(p.remainingMin)} left`;
+  else line = STATE_LABEL[p.state];
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${config.name}. ${line}`}
+      onPress={() => router.push({ pathname: '/printer/[id]', params: { id: config.id } })}
+      onLongPress={() => router.push({ pathname: '/edit', params: { id: config.id } })}
+      style={({ pressed }) => [styles.row, pressed && { backgroundColor: C.raised }]}
+    >
+      <BuildColumn
+        progress={online && p.state !== 'idle' ? p.progress : 0}
+        color={color}
+        layers={12}
+        width={30}
+        height={60}
+        live={online && p.state === 'printing'}
+      />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt v="title" numberOfLines={1}>
+          {config.name}
+        </Txt>
+        {online && p.jobName && p.state !== 'idle' ? (
+          <Txt v="small" color={C.muted} numberOfLines={1}>
+            {p.jobName}
+          </Txt>
+        ) : null}
+        <View style={styles.status}>
+          <Dot color={online ? color : snap.status === 'connecting' ? C.muted : C.danger} />
+          <Txt v="small" numberOfLines={2} style={{ flex: 1 }}>
+            {line}
+          </Txt>
+        </View>
+      </View>
+      {online && isActive(p.state) ? (
+        <Txt v="display" color={color}>
+          {Math.round(p.progress)}%
+        </Txt>
+      ) : (
+        <MaterialCommunityIcons name="chevron-right" size={24} color={C.faint} />
+      )}
+    </Pressable>
+  );
+}
+
+function Empty() {
+  return (
+    <View style={styles.empty}>
+      <Txt v="display">Add your printer</Txt>
+      <Txt v="body" color={C.muted}>
+        BamLan talks to your printer directly over your Wi-Fi. No cloud, no account. You need three things from the
+        printer’s screen:
+      </Txt>
+      <View style={{ gap: S.s }}>
+        {[
+          ['IP address', 'Network settings'],
+          ['Access code', 'Under the LAN Only switch'],
+          ['Serial number', 'Device info'],
+        ].map(([what, where]) => (
+          <View key={what} style={styles.need}>
+            <Txt v="label">{what}</Txt>
+            <Txt v="small" color={C.muted}>
+              {where}
+            </Txt>
+          </View>
+        ))}
+      </View>
+      <Txt v="small" color={C.muted}>
+        On recent firmware, turn on LAN Only mode and Developer Mode so the printer accepts commands from apps like
+        this one.
+      </Txt>
+      <View style={{ gap: S.m, marginTop: S.s }}>
+        <Btn kind="primary" label="Add printer" onPress={() => router.push('/edit')} />
+        <Btn
+          kind="ghost"
+          label="Try the demo printer"
+          onPress={async () => {
+            const id = await printers.addDemo();
+            router.push({ pathname: '/printer/[id]', params: { id } });
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: C.base },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.l,
+    padding: S.l,
+    borderRadius: R.l,
+    backgroundColor: C.surface,
+  },
+  status: { flexDirection: 'row', alignItems: 'center', gap: S.s, marginTop: 2 },
+  empty: { gap: S.l, paddingTop: S.xl },
+  need: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    paddingVertical: S.s,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: C.line,
+    gap: S.m,
+  },
+});

@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "BamLan",
+    "slug": "bamlan",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "bamlan",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0D0C",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.outfoxd.bamlan",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "BamLan talks to your Bambu Lab printers on your local network."
+      }
+    },
+    "android": {
+      "package": "com.outfoxd.bamlan",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0D0C",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-libvlc-player",
+        {
+          "localNetworkPermission": "BamLan streams your printer camera from your local network."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

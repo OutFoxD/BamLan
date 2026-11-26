@@ -1,0 +1,104 @@
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { useEffect, useState } from 'react';
+import { Modal, StatusBar, StyleSheet, View } from 'react-native';
+
+import type { PrinterConfig } from '@/lib/bambu/connection';
+import { modelInfo, PrinterModel } from '@/lib/bambu/models';
+import { C } from '@/theme/tokens';
+import { CameraFrame } from './CameraFrame';
+import { JpegCamera } from './JpegCamera';
+import { RtspCamera } from './RtspCamera';
+
+type StreamState = { playing: boolean; error: string | null };
+
+export function CameraView({
+  config,
+  detectedModel,
+  active,
+  light,
+  onToggleLight,
+}: {
+  config: PrinterConfig;
+  detectedModel: PrinterModel | null;
+  active: boolean;
+  light: boolean | null;
+  onToggleLight?: () => void;
+}) {
+  const [full, setFull] = useState(false);
+  const model = modelInfo(config.model ?? detectedModel ?? undefined);
+  // Stream state belongs to one particular stream; a new key starts fresh.
+  const streamKey = `${config.id}|${config.host}|${config.accessCode}|${config.cameraMode}|${config.cameraUrl}|${active}|${full}`;
+  const [keyed, setKeyed] = useState<StreamState & { key: string }>({ key: '', playing: false, error: null });
+  const state: StreamState = keyed.key === streamKey ? keyed : { playing: false, error: null };
+  const setState = (s: StreamState) => setKeyed({ ...s, key: streamKey });
+
+  useEffect(() => {
+    if (!full) return;
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
+    return () => {
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+    };
+  }, [full]);
+
+  let off: string | null = null;
+  if (config.demo) off = 'The demo printer has no camera';
+  else if (config.cameraMode === 'off') off = 'Camera is turned off in printer settings';
+  else if (config.cameraMode !== 'custom' && model.camera === 'none') off = 'This printer has no camera';
+
+  const stream =
+    off || !active ? null : config.cameraMode === 'custom' ? (
+      <RtspCamera key={streamKey} mode="custom" host={config.host} accessCode={config.accessCode} customUrl={config.cameraUrl} onState={setState} />
+    ) : model.camera === 'jpeg' ? (
+      <JpegCamera key={streamKey} host={config.host} accessCode={config.accessCode} onState={setState} />
+    ) : (
+      <RtspCamera
+        key={streamKey}
+        mode={config.cameraMode === 'direct' ? 'direct' : 'relay'}
+        host={config.host}
+        accessCode={config.accessCode}
+        onState={setState}
+      />
+    );
+
+  const hint =
+    model.camera === 'rtsp' && config.cameraMode !== 'custom'
+      ? ' On the printer, turn on LAN Mode Liveview.'
+      : '';
+  const message = off ?? (state.error ? state.error + '.' + hint : null);
+  const loading = !off && active && !state.playing && !state.error;
+
+  const frame = (fullscreen: boolean) => (
+    <CameraFrame
+      loading={loading}
+      message={message}
+      light={light}
+      onToggleLight={onToggleLight}
+      onExpand={off ? undefined : () => setFull(!fullscreen)}
+      fullscreen={fullscreen}
+    >
+      {stream}
+    </CameraFrame>
+  );
+
+  if (!full) return frame(false);
+  return (
+    <>
+      <View style={styles.placeholder} />
+      <Modal
+        visible
+        animationType="fade"
+        supportedOrientations={['landscape', 'portrait']}
+        onRequestClose={() => setFull(false)}
+        statusBarTranslucent
+      >
+        <StatusBar hidden />
+        <View style={styles.fullWrap}>{frame(true)}</View>
+      </Modal>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  placeholder: { aspectRatio: 16 / 9, width: '100%' },
+  fullWrap: { flex: 1, backgroundColor: C.base },
+});

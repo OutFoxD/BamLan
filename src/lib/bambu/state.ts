@@ -1,0 +1,343 @@
+/**
+ * Turns raw Bambu MQTT reports into a tidy, UI-friendly status object.
+ *
+ * X1 printers send full reports; P1/A1 send deltas. We keep one merged raw
+ * object per printer and derive the normalized status from it.
+ */
+
+export type RawReport = Record<string, any>;
+
+export type JobState = 'idle' | 'preparing' | 'printing' | 'paused' | 'finished' | 'failed' | 'unknown';
+
+export interface Temp {
+  temp: number;
+  target: number;
+}
+
+export interface Tray {
+  amsId: number;
+  slot: number;
+  empty: boolean;
+  type: string;
+  name: string;
+  color: string; // #RRGGBB
+  colors: string[];
+  remain: number | null; // 0-100, null when unknown (non-RFID spool)
+  active: boolean;
+}
+
+export interface AmsUnit {
+  id: number;
+  temp: number | null;
+  humidity: number | null; // percent, newer firmware only
+  trays: Tray[];
+}
+
+export interface HmsItem {
+  code: string; // e.g. 0300_0100_0001_0007
+  severity: number;
+}
+
+export interface PrinterStatus {
+  state: JobState;
+  rawState: string;
+  stage: string | null;
+  progress: number;
+  remainingMin: number;
+  layer: number;
+  totalLayers: number;
+  jobName: string;
+  nozzle: Temp;
+  bed: Temp;
+  chamber: Temp | null;
+  fans: { part: number; aux: number; chamber: number; heatbreak: number };
+  speedLevel: number;
+  speedPercent: number;
+  light: boolean | null;
+  ams: AmsUnit[];
+  external: Tray | null;
+  hms: HmsItem[];
+  printError: string | null;
+  wifi: string | null;
+  nozzleDiameter: string | null;
+  nozzleType: string | null;
+  sdcard: boolean | null;
+  firmware: string | null;
+  productName: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Merging
+
+function isObj(v: unknown): v is Record<string, any> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function idOf(v: unknown): string | undefined {
+  if (isObj(v) && (typeof v.id === 'string' || typeof v.id === 'number')) return String(v.id);
+  return undefined;
+}
+
+/**
+ * Deep-merges a delta into the previous state.
+ * Arrays of `{id: ...}` objects (AMS units, trays, extruders) merge by id —
+ * except a bare `{id}` which means "slot is now empty" and replaces.
+ * Every other array is replaced wholesale.
+ */
+export function mergeReport(prev: any, next: any): any {
+  if (Array.isArray(next)) {
+    if (!Array.isArray(prev) || next.length === 0 || !next.every((n) => idOf(n) !== undefined)) return next;
+    const byId = new Map<string, any>();
+    for (const p of prev) {
+      const id = idOf(p);
+      if (id !== undefined) byId.set(id, p);
+    }
+    const out = [...prev];
+    for (const n of next) {
+      const id = idOf(n)!;
+      const idx = out.findIndex((p) => idOf(p) === id);
+      const bare = Object.keys(n).length === 1;
+      const merged = bare || !byId.has(id) ? n : mergeReport(byId.get(id), n);
+      if (idx >= 0) out[idx] = merged;
+      else out.push(merged);
+    }
+    return out;
+  }
+  if (isObj(next)) {
+    if (!isObj(prev)) return next;
+    const out: Record<string, any> = { ...prev };
+    for (const k of Object.keys(next)) out[k] = mergeReport(prev[k], next[k]);
+    return out;
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// Normalizing
+
+const num = (v: unknown, d = 0): number => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v) : NaN;
+  return Number.isFinite(n) ? n : d;
+};
+
+const fanPct = (v: unknown): number => {
+  const n = num(v);
+  if (!n) return 0;
+  return Math.min(100, Math.ceil(((n / 15) * 100) / 10) * 10);
+};
+
+const hex4 = (n: number) => (n >>> 0).toString(16).toUpperCase().padStart(4, '0');
+
+function packedTemp(v: unknown): Temp | null {
+  if (typeof v !== 'number') return null;
+  return { temp: v & 0xffff, target: (v >>> 16) & 0xffff };
+}
+
+function color(c: unknown): string {
+  if (typeof c !== 'string' || c.length < 6) return '#000000';
+  return '#' + c.slice(0, 6).toUpperCase();
+}
+
+const STAGES: Record<number, string> = {
+  0: 'Printing',
+  1: 'Auto bed leveling',
+  2: 'Preheating heatbed',
+  3: 'Vibration compensation',
+  4: 'Changing filament',
+  5: 'M400 pause',
+  6: 'Paused: filament runout',
+  7: 'Heating hotend',
+  8: 'Calibrating extrusion',
+  9: 'Scanning bed surface',
+  10: 'Inspecting first layer',
+  11: 'Identifying build plate',
+  12: 'Calibrating micro lidar',
+  13: 'Homing toolhead',
+  14: 'Cleaning nozzle tip',
+  15: 'Checking extruder temperature',
+  16: 'Paused by user',
+  17: 'Paused: front cover fell',
+  18: 'Calibrating micro lidar',
+  19: 'Calibrating extrusion flow',
+  20: 'Paused: nozzle temperature malfunction',
+  21: 'Paused: heatbed temperature malfunction',
+  22: 'Unloading filament',
+  23: 'Paused: skipped step',
+  24: 'Loading filament',
+  25: 'Calibrating motor noise',
+  26: 'Paused: AMS lost',
+  27: 'Paused: heatbreak fan too slow',
+  28: 'Paused: chamber temperature error',
+  29: 'Cooling chamber',
+  30: 'Paused by G-code',
+  31: 'Motor noise showoff',
+  32: 'Paused: nozzle clumping detected',
+  33: 'Paused: cutter error',
+  34: 'Paused: first layer error',
+  35: 'Paused: nozzle clog',
+  40: 'High-temp bed leveling',
+  41: 'Checking quick release',
+  42: 'Checking door and cover',
+  47: 'Bed leveling (phase 1)',
+  48: 'Bed leveling (phase 2)',
+  49: 'Heating chamber',
+  50: 'Cooling heatbed',
+  51: 'Printing calibration lines',
+  52: 'Checking material',
+  54: 'Waiting for heatbed',
+  57: 'Measuring surface',
+  58: 'Thermal preconditioning',
+  69: 'Cooling nozzle',
+  76: 'Pre-extrusion',
+  77: 'Preparing AMS',
+};
+
+function jobState(gcodeState: string): JobState {
+  switch (gcodeState) {
+    case 'IDLE':
+      return 'idle';
+    case 'PREPARE':
+    case 'SLICING':
+    case 'INIT':
+      return 'preparing';
+    case 'RUNNING':
+      return 'printing';
+    case 'PAUSE':
+      return 'paused';
+    case 'FINISH':
+      return 'finished';
+    case 'FAILED':
+      return 'failed';
+    default:
+      return 'unknown';
+  }
+}
+
+function trayFrom(raw: any, amsId: number, activeGlobal: number | null): Tray {
+  const slot = num(raw?.id, 0);
+  const type = typeof raw?.tray_type === 'string' ? raw.tray_type : '';
+  const empty = !type;
+  const remain = num(raw?.remain, -1);
+  const colors = Array.isArray(raw?.cols) && raw.cols.length > 1 ? raw.cols.map(color) : [];
+  const global = amsId === 255 ? 254 : amsId * 4 + slot;
+  return {
+    amsId,
+    slot,
+    empty,
+    type,
+    name: (typeof raw?.tray_sub_brands === 'string' && raw.tray_sub_brands) || type,
+    color: color(raw?.tray_color),
+    colors,
+    remain: empty || remain < 0 ? null : Math.min(100, remain),
+    active: activeGlobal !== null && activeGlobal === global,
+  };
+}
+
+export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
+  const p: Record<string, any> = raw.print ?? {};
+  const device: Record<string, any> = isObj(p.device) ? p.device : {};
+  const rawState = typeof p.gcode_state === 'string' ? p.gcode_state : '';
+  const state = jobState(rawState);
+
+  // Temperatures: newer firmware packs current|target into device.*.info.temp
+  const ext0 = Array.isArray(device.extruder?.info)
+    ? device.extruder.info.find((e: any) => num(e?.id, -1) === 0)
+    : undefined;
+  const nozzle = packedTemp(ext0?.temp) ?? { temp: num(p.nozzle_temper), target: num(p.nozzle_target_temper) };
+  const bed = packedTemp(device.bed?.info?.temp) ?? { temp: num(p.bed_temper), target: num(p.bed_target_temper) };
+  const chamber =
+    packedTemp(device.ctc?.info?.temp) ??
+    (p.chamber_temper !== undefined ? { temp: num(p.chamber_temper), target: 0 } : null);
+
+  // AMS
+  const amsRoot = isObj(p.ams) ? p.ams : {};
+  const trayNow = amsRoot.tray_now !== undefined ? num(amsRoot.tray_now, 255) : 255;
+  const activeGlobal = trayNow === 255 ? null : trayNow;
+  const ams: AmsUnit[] = (Array.isArray(amsRoot.ams) ? amsRoot.ams : []).map((u: any) => {
+    const id = num(u?.id);
+    const trays = (Array.isArray(u?.tray) ? u.tray : []).map((t: any) => trayFrom(t, id, activeGlobal));
+    trays.sort((a: Tray, b: Tray) => a.slot - b.slot);
+    return {
+      id,
+      temp: u?.temp !== undefined ? num(u.temp) : null,
+      humidity: u?.humidity_raw !== undefined ? num(u.humidity_raw) : null,
+      trays,
+    };
+  });
+  ams.sort((a, b) => a.id - b.id);
+  const external = isObj(p.vt_tray) ? trayFrom({ ...p.vt_tray, id: 0 }, 255, activeGlobal) : null;
+
+  // Lights
+  let light: boolean | null = null;
+  if (Array.isArray(p.lights_report)) {
+    const l = p.lights_report.find((x: any) => x?.node === 'chamber_light');
+    if (l) light = l.mode === 'on' || l.mode === 'flashing';
+  }
+
+  // Errors
+  const hms: HmsItem[] = (Array.isArray(p.hms) ? p.hms : []).map((h: any) => {
+    const attr = num(h?.attr);
+    const code = num(h?.code);
+    return {
+      code: `${hex4(attr >>> 16)}_${hex4(attr & 0xffff)}_${hex4(code >>> 16)}_${hex4(code & 0xffff)}`,
+      severity: (code >>> 16) & 0xffff,
+    };
+  });
+  const pe = num(p.print_error);
+  const printError = pe ? `${hex4(pe >>> 16)}_${hex4(pe & 0xffff)}` : null;
+
+  const stg = num(p.stg_cur, -1);
+  const stage = state === 'idle' || stg < 0 || stg === 255 ? null : STAGES[stg] ?? null;
+
+  // Firmware from get_version
+  let firmware: string | null = null;
+  let productName: string | null = null;
+  const modules: any[] = Array.isArray(version?.info?.module) ? version!.info.module : [];
+  const ota = modules.find((m) => m?.name === 'ota');
+  if (ota) {
+    firmware = typeof ota.sw_ver === 'string' ? ota.sw_ver : null;
+    productName = typeof ota.product_name === 'string' && ota.product_name ? ota.product_name : null;
+  }
+
+  const jobName =
+    (typeof p.subtask_name === 'string' && p.subtask_name) ||
+    (typeof p.gcode_file === 'string' && p.gcode_file.split('/').pop()) ||
+    '';
+
+  return {
+    state,
+    rawState,
+    stage,
+    progress: Math.max(0, Math.min(100, num(p.mc_percent))),
+    remainingMin: Math.max(0, num(p.mc_remaining_time)),
+    layer: num(p.layer_num),
+    totalLayers: num(p.total_layer_num),
+    jobName,
+    nozzle,
+    bed,
+    chamber,
+    fans: {
+      part: fanPct(p.cooling_fan_speed),
+      aux: fanPct(p.big_fan1_speed),
+      chamber: fanPct(p.big_fan2_speed),
+      heatbreak: fanPct(p.heatbreak_fan_speed),
+    },
+    speedLevel: num(p.spd_lvl, 2),
+    speedPercent: num(p.spd_mag, 100),
+    light,
+    ams,
+    external,
+    hms,
+    printError,
+    wifi: typeof p.wifi_signal === 'string' ? p.wifi_signal : null,
+    nozzleDiameter: p.nozzle_diameter != null ? String(p.nozzle_diameter) : null,
+    nozzleType: typeof p.nozzle_type === 'string' ? p.nozzle_type : null,
+    sdcard: typeof p.sdcard === 'boolean' ? p.sdcard : null,
+    firmware,
+    productName,
+  };
+}
+
+export function isActive(s: JobState) {
+  return s === 'printing' || s === 'paused' || s === 'preparing';
+}

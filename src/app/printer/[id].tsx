@@ -1,0 +1,162 @@
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Alerts } from '@/components/Alerts';
+import { Ams } from '@/components/Ams';
+import { CameraView } from '@/components/camera/CameraView';
+import { Fans, Jog, SpeedPicker } from '@/components/Controls';
+import { Header, IconButton } from '@/components/Header';
+import { JobPanel } from '@/components/JobPanel';
+import { Temps } from '@/components/Temps';
+import { Toast, useToast } from '@/components/Toast';
+import { Btn, Dot, Panel, Txt } from '@/components/ui';
+import { cmd } from '@/lib/bambu/commands';
+import { modelInfo } from '@/lib/bambu/models';
+import { jobColor } from '@/lib/format';
+import { useLink, useSnapshot } from '@/store/printers';
+import { C, S } from '@/theme/tokens';
+
+export default function PrinterScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const link = useLink(id);
+  const snap = useSnapshot(link);
+  const insets = useSafeAreaInsets();
+  const toast = useToast();
+  const [focused, setFocused] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
+
+  if (!link) {
+    return (
+      <View style={styles.screen}>
+        <Header title="Printer" back />
+        <View style={{ padding: S.xl, gap: S.l }}>
+          <Txt v="body" color={C.muted}>
+            This printer was removed.
+          </Txt>
+          <Btn label="Back to printers" onPress={() => router.replace('/')} />
+        </View>
+      </View>
+    );
+  }
+
+  const cfg = link.config;
+  const p = snap.printer;
+  const online = snap.status === 'online';
+  const accent = jobColor(snap);
+  const model = modelInfo(cfg.model ?? snap.detectedModel ?? undefined);
+  const onSent = (ok: boolean) => {
+    if (!ok) toast.show('Not connected. Command not sent.');
+  };
+
+  const statusColor = online ? (p ? C.done : C.muted) : snap.status === 'connecting' ? C.muted : C.danger;
+  const statusText = online ? (p ? 'Connected' : 'Waiting for data') : snap.status === 'connecting' ? 'Connecting…' : 'Offline';
+
+  return (
+    <View style={styles.screen}>
+      <Header
+        title={cfg.name}
+        back
+        subtitle={
+          <View style={styles.sub}>
+            <Dot color={statusColor} size={7} />
+            <Txt v="small" color={C.muted}>
+              {model.id === 'OTHER' ? statusText : `${model.label}, ${statusText.toLowerCase()}`}
+            </Txt>
+          </View>
+        }
+        right={
+          <IconButton
+            icon="cog-outline"
+            label="Printer settings"
+            onPress={() => router.push({ pathname: '/edit', params: { id: cfg.id } })}
+          />
+        }
+      />
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + S.xxl }]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            tintColor={C.muted}
+            colors={[C.plate]}
+            progressBackgroundColor={C.surface}
+            onRefresh={() => {
+              setRefreshing(true);
+              link.refresh();
+              setTimeout(() => setRefreshing(false), 600);
+            }}
+          />
+        }
+      >
+        <CameraView
+          config={cfg}
+          detectedModel={snap.detectedModel}
+          active={focused}
+          light={p?.light ?? null}
+          onToggleLight={
+            p?.light == null
+              ? undefined
+              : () => onSent(link.send(cmd.light(!p.light), { lights_report: [{ node: 'chamber_light', mode: p.light ? 'off' : 'on' }] }))
+          }
+        />
+
+        <Alerts snap={snap} />
+
+        {p ? (
+          <>
+            <JobPanel link={link} snap={snap} onSent={onSent} />
+            <Temps link={link} p={p} onSent={onSent} />
+            <SpeedPicker link={link} p={p} accent={accent === C.faint ? C.plate : accent} onSent={onSent} />
+            <Ams p={p} />
+            <Fans link={link} p={p} accent={accent === C.faint ? C.plate : accent} onSent={onSent} />
+            <Jog link={link} p={p} onSent={onSent} />
+            <Panel style={{ gap: S.s }}>
+              <Info label="IP address" value={cfg.host} />
+              <Info label="Serial" value={cfg.serial} />
+              {p.firmware ? <Info label="Firmware" value={p.firmware} /> : null}
+              {p.nozzleDiameter ? (
+                <Info
+                  label="Nozzle"
+                  value={`${p.nozzleDiameter} mm${p.nozzleType ? `, ${p.nozzleType.replace(/_/g, ' ')}` : ''}`}
+                />
+              ) : null}
+              {p.wifi ? <Info label="Wi-Fi signal" value={p.wifi.replace('dBm', ' dBm')} /> : null}
+            </Panel>
+          </>
+        ) : !online && snap.status !== 'connecting' ? (
+          <Btn label="Check printer settings" onPress={() => router.push({ pathname: '/edit', params: { id: cfg.id } })} />
+        ) : null}
+      </ScrollView>
+      <Toast msg={toast.msg} />
+    </View>
+  );
+}
+
+function Info({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.info}>
+      <Txt v="small" color={C.muted}>
+        {label}
+      </Txt>
+      <Txt v="small" selectable>
+        {value}
+      </Txt>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: C.base },
+  sub: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  content: { paddingHorizontal: S.l, gap: S.m },
+  info: { flexDirection: 'row', justifyContent: 'space-between', gap: S.l },
+});
