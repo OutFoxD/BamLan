@@ -14,9 +14,9 @@ import { Toast, useToast } from '@/components/Toast';
 import { Btn, Dot, Panel, Txt } from '@/components/ui';
 import { cmd } from '@/lib/bambu/commands';
 import { modelInfo } from '@/lib/bambu/models';
-import { jobColor } from '@/lib/format';
+import { activeTray } from '@/lib/format';
 import { useLink, useSnapshot } from '@/store/printers';
-import { C, S } from '@/theme/tokens';
+import { accentFor, C, S } from '@/theme/tokens';
 
 export default function PrinterScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -51,7 +51,8 @@ export default function PrinterScreen() {
   const cfg = link.config;
   const p = snap.printer;
   const online = snap.status === 'online';
-  const accent = jobColor(snap);
+  // Controls use the filament colour, not the job-state colour (no red sliders after a stop).
+  const accent = accentFor(activeTray(p)?.color);
   const model = modelInfo(cfg.model ?? snap.detectedModel ?? undefined);
   const onSent = (ok: boolean) => {
     if (!ok) toast.show('Not connected. Command not sent.');
@@ -115,9 +116,9 @@ export default function PrinterScreen() {
           <>
             <JobPanel link={link} snap={snap} onSent={onSent} />
             <Temps link={link} p={p} onSent={onSent} />
-            <SpeedPicker link={link} p={p} accent={accent === C.faint ? C.plate : accent} onSent={onSent} />
+            <SpeedPicker link={link} p={p} accent={accent} onSent={onSent} />
             <Ams p={p} />
-            <Fans link={link} p={p} accent={accent === C.faint ? C.plate : accent} onSent={onSent} />
+            <Fans link={link} p={p} accent={accent} onSent={onSent} />
             <Jog link={link} p={p} onSent={onSent} />
             <Panel style={{ gap: S.s }}>
               <Info label="IP address" value={cfg.host} />
