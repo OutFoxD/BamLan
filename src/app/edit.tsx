@@ -3,13 +3,16 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, TextInputProps, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FoundPrinters } from '@/components/FoundPrinters';
 import { Header } from '@/components/Header';
 import { Sheet } from '@/components/Sheet';
 import { Btn, tap, Txt } from '@/components/ui';
 import { CameraMode, PrinterConfig, PrinterConnection } from '@/lib/bambu/connection';
 import { guessModelFromSerial, MODELS, modelInfo, PrinterModel } from '@/lib/bambu/models';
+import type { FoundPrinter } from '@/lib/discovery/ssdp';
 import { openTls } from '@/lib/net/tls';
-import { newId, printers } from '@/store/printers';
+import { useDiscovery } from '@/store/discovery';
+import { newId, printers, usePrinterConfigs } from '@/store/printers';
 import { C, F, R, S, T } from '@/theme/tokens';
 
 const CAMERA_MODES: { id: CameraMode; label: string; help: string }[] = [
@@ -21,15 +24,30 @@ const CAMERA_MODES: { id: CameraMode; label: string; help: string }[] = [
 type TestState = { running: boolean; result: string | null; ok: boolean };
 
 export default function EditPrinter() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; serial?: string; ip?: string; name?: string; model?: string }>();
+  const { id } = params;
   const existing = id ? printers.get(id) : undefined;
+  const configs = usePrinterConfigs();
+  const disco = useDiscovery(!existing);
+  const fromDiscovery = !existing && !!params.serial;
   const insets = useSafeAreaInsets();
 
-  const [name, setName] = useState(existing?.name ?? '');
-  const [host, setHost] = useState(existing?.host ?? '');
-  const [serial, setSerial] = useState(existing?.serial ?? '');
+  const [name, setName] = useState(existing?.name ?? params.name ?? '');
+  const [host, setHost] = useState(existing?.host ?? params.ip ?? '');
+  const [serial, setSerial] = useState(existing?.serial ?? params.serial ?? '');
   const [code, setCode] = useState(existing?.accessCode ?? '');
-  const [model, setModel] = useState<PrinterModel | undefined>(existing?.model);
+  const [model, setModel] = useState<PrinterModel | undefined>(
+    existing?.model ?? (MODELS.some((m) => m.id === params.model && m.id !== 'OTHER') ? (params.model as PrinterModel) : undefined),
+  );
+  const [picked, setPicked] = useState(fromDiscovery);
+
+  const pick = (p: FoundPrinter) => {
+    setName(p.name);
+    setHost(p.ip);
+    setSerial(p.serial);
+    if (p.model !== 'OTHER') setModel(p.model);
+    setPicked(true);
+  };
   const [camera, setCamera] = useState<CameraMode>(existing?.cameraMode === 'direct' ? 'auto' : existing?.cameraMode ?? 'auto');
   const [cameraUrl, setCameraUrl] = useState(existing?.cameraUrl ?? '');
   const [showCode, setShowCode] = useState(false);
@@ -96,13 +114,22 @@ export default function EditPrinter() {
           contentContainerStyle={{ padding: S.l, gap: S.xl, paddingBottom: insets.bottom + S.xxl }}
           keyboardShouldPersistTaps="handled"
         >
+          {!existing && !picked ? (
+            <FoundPrinters disco={disco} savedSerials={configs.map((c) => c.serial)} onPick={pick} title="Found on your network" />
+          ) : null}
+          {picked ? (
+            <View style={[styles.result, { borderLeftColor: C.plate }]}>
+              <Txt v="body">Found on your network. Enter the access code from the printer’s screen to finish.</Txt>
+            </View>
+          ) : null}
+
           <Field label="Name">
             <Input value={name} onChangeText={setName} placeholder={effectiveModel ? modelInfo(effectiveModel).label : 'Workshop X1C'} />
           </Field>
 
           {!demo ? (
             <>
-              <Field label="IP address" help="Give the printer a fixed IP in your router so this never changes.">
+              <Field label="IP address" help="If the printer gets a new address, BamLan picks it up by itself when it sees the printer on your Wi-Fi.">
                 <Input
                   value={host}
                   onChangeText={setHost}
@@ -130,6 +157,7 @@ export default function EditPrinter() {
                     autoCapitalize="none"
                     autoCorrect={false}
                     secureTextEntry={!showCode}
+                    autoFocus={fromDiscovery}
                     style={{ paddingRight: 72 }}
                   />
                   <Pressable onPress={() => setShowCode(!showCode)} style={styles.reveal} accessibilityRole="button">

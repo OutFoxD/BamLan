@@ -49,3 +49,5 @@ Docs: https://docs.expo.dev/eas/index.md
 - `npx expo install` and `expo lint` auto-setup need api.expo.dev. If that's unreachable, take versions from `node_modules/expo/bundledNativeModules.json` and `npm install` them.
 - Protocol tests: `npm run test:protocol` spins up an aedes MQTT broker behind TLS that answers like a printer. `npm run test:camera` uses a GStreamer RTSPS server as a fake X1 camera. Run them after touching anything in `src/lib/`.
 - Never commit a real access code or serial. Tests and placeholders use dummy values.
+- Discovery: `src/lib/discovery/` (SSDP on UDP 2021 via react-native-udp; `udp.web.ts` stub on web). `npm run test:discovery`.
+- APK size: arm64 only, R8 + resource shrinking, and `react-native.config.js` excludes Reanimated/Worklets/Gesture Handler from autolinking because nothing in the bundle uses them. Before adding a library that needs one of those, remove it from that file. When adding a native module without its own ProGuard rules, add keep rules under `extraProguardRules` in `app.json`.

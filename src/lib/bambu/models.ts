@@ -77,3 +77,38 @@ export function modelFromProductName(name: string | undefined): PrinterModel | u
   };
   return map[name.trim()];
 }
+
+/**
+ * Model codes printers announce over SSDP (DevModel.bambu.com), from Bambu
+ * Studio's resources/printers. Codes we have no screen support for still get
+ * a readable name.
+ */
+const MODEL_CODES: Record<string, { model: PrinterModel; name: string }> = {
+  'BL-P001': { model: 'X1C', name: 'X1 Carbon' },
+  'BL-P002': { model: 'X1', name: 'X1' },
+  C13: { model: 'X1E', name: 'X1E' },
+  C11: { model: 'P1P', name: 'P1P' },
+  C12: { model: 'P1S', name: 'P1S' },
+  N1: { model: 'A1MINI', name: 'A1 mini' },
+  N2S: { model: 'A1', name: 'A1' },
+  N7: { model: 'P2S', name: 'P2S' },
+  O1D: { model: 'H2D', name: 'H2D' },
+  O1E: { model: 'H2D', name: 'H2D Pro' },
+  O1S: { model: 'H2S', name: 'H2S' },
+  O1C: { model: 'H2C', name: 'H2C' },
+  O1C2: { model: 'H2C', name: 'H2C' },
+  N6: { model: 'OTHER', name: 'X2D' },
+  N9: { model: 'OTHER', name: 'A2L' },
+  N10: { model: 'OTHER', name: 'H3C' },
+  N11: { model: 'OTHER', name: 'P3C' },
+};
+
+export function modelFromCode(code: string): { model: PrinterModel; name: string } {
+  const c = code.trim();
+  if (MODEL_CODES[c]) return MODEL_CODES[c];
+  // Older firmware announces e.g. "3DPrinter-X1-Carbon".
+  if (/X1-?Carbon/i.test(c)) return MODEL_CODES['BL-P001'];
+  if (/X1E/i.test(c)) return MODEL_CODES.C13;
+  if (/X1/i.test(c)) return MODEL_CODES['BL-P002'];
+  return { model: 'OTHER', name: c || 'Bambu Lab printer' };
+}

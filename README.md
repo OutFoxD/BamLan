@@ -6,6 +6,7 @@ A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks
 - Camera: X1 / P2 / H2 (RTSPS, hardware-decoded) and P1 / A1 (JPEG stream), with full screen
 - Controls: pause, resume, stop, chamber light, speed profile, nozzle and bed temperature, fans, jog and home, extrude and retract
 - AMS: spool colours, material, remaining filament, humidity
+- Finds printers on your Wi-Fi by itself (you only type the access code), and follows them when their IP changes
 - Several printers at once, plus a built-in demo printer
 
 Built with Expo SDK 58, Expo Router and TypeScript.
@@ -47,6 +48,7 @@ A standalone APK that doesn't need the dev server: `npx eas-cli@latest build -p 
 | Status and commands | MQTT 3.1.1 over TLS, port 8883. User `bblp`, password is the access code. Subscribe `device/<serial>/report`, publish to `device/<serial>/request`. |
 | X1 / P2 / H2 camera | `rtsps://bblp:<code>@<ip>:322/streaming/live/1` |
 | P1 / A1 camera | TLS on port 6000: an 80-byte auth packet, then 16-byte header + JPEG frames |
+| Discovery | Printers announce themselves (SSDP-style `NOTIFY`, serial in `USN`, model code in `DevModel.bambu.com`) to UDP 2021 by broadcast and multicast 239.255.255.250; they also answer `M-SEARCH`. |
 
 The MQTT client is a small hand-written one (`src/lib/net/mqtt.ts`) on top of `react-native-tcp-socket`, with certificate checks off for the printer's self-signed cert. X1 printers send full reports; P1 and A1 send deltas, which `src/lib/bambu/state.ts` merges.
 
@@ -77,6 +79,7 @@ npm run typecheck
 npx expo lint
 npm run test:protocol   # MQTT client + connection + parsing against a TLS MQTT broker posing as a printer
 npm run test:camera     # RTSP client against a GStreamer RTSPS server posing as an X1 camera
+npm run test:discovery  # announcement parsing + discovery against a fake printer on UDP
 ```
 
 `test:camera` needs `python3.12`, `python3-gi`, `gir1.2-gst-rtsp-server-1.0` and the GStreamer good/ugly plugins (`apt install …` on Debian/Ubuntu).
@@ -86,8 +89,15 @@ npm run test:camera     # RTSP client against a GStreamer RTSPS server posing as
 - Reprint from SD card (needs an implicit-FTPS client for port 990)
 - Notification when a print finishes (needs a background task or foreground service)
 - Second nozzle on the H2D, AMS slot controls (load, unload, edit filament)
-- iOS builds but is untested.
+- iOS builds but is untested. Discovery on iOS also needs Apple's multicast networking entitlement.
 - Android builds are 64-bit ARM only (`expo-build-properties` → `buildArchs`), which covers current phones but not old 32-bit ones or x86 emulators.
+
+## Keeping the APK small
+
+- 64-bit ARM only, native libraries compressed (`useLegacyPackaging`).
+- R8 code shrinking and resource shrinking in release builds, with keep rules for the socket and WebView modules (`app.json` → `expo-build-properties`).
+- `react-native.config.js` leaves out Reanimated, Worklets and Gesture Handler. expo-router installs them, but the app's release bundle never loads them. Remove an entry there if you start using one.
+- No native video player: the camera decodes through the system WebView.
 - Android 17: once the app targets SDK 37 it must request `ACCESS_LOCAL_NETWORK` at runtime. Expo SDK 58 targets 36, which still has LAN access implicitly.
 
 Protocol details are thanks to the community reverse-engineering in [ha-bambulab](https://github.com/greghesp/ha-bambulab) and [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI).

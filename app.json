@@ -39,7 +39,10 @@
             "buildArchs": [
               "arm64-v8a"
             ],
-            "useLegacyPackaging": true
+            "useLegacyPackaging": true,
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "# Native modules called from JS (no consumer rules of their own)\n-keep class com.asterinet.react.tcpsocket.** { *; }\n-keep class com.tradle.react.** { *; }\n-keep class com.reactnativecommunity.webview.** { *; }\n-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }"
           }
         }
       ]

@@ -1,20 +1,30 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BuildColumn } from '@/components/BuildColumn';
+import { FoundPrinters } from '@/components/FoundPrinters';
 import { Header, IconButton } from '@/components/Header';
 import { Btn, Dot, Txt } from '@/components/ui';
 import type { PrinterConfig } from '@/lib/bambu/connection';
 import { isActive } from '@/lib/bambu/state';
 import { duration, jobColor, STATE_LABEL } from '@/lib/format';
+import type { FoundPrinter } from '@/lib/discovery/ssdp';
+import { useDiscovery } from '@/store/discovery';
 import { printers, useLink, usePrinterConfigs, useSnapshot } from '@/store/printers';
 import { C, R, S } from '@/theme/tokens';
+
+function addFound(p: FoundPrinter) {
+  router.push({ pathname: '/edit', params: { serial: p.serial, ip: p.ip, name: p.name, model: p.model } });
+}
 
 export default function Home() {
   const list = usePrinterConfigs();
   const insets = useSafeAreaInsets();
+  const disco = useDiscovery();
+  const savedSerials = list.map((c) => c.serial);
 
   return (
     <View style={styles.screen}>
@@ -23,7 +33,18 @@ export default function Home() {
         right={list.length ? <IconButton icon="plus" label="Add printer" onPress={() => router.push('/edit')} /> : null}
       />
       <ScrollView contentContainerStyle={{ padding: S.l, paddingBottom: insets.bottom + S.xxl, gap: S.m }}>
-        {list.length ? list.map((c) => <PrinterRow key={c.id} config={c} />) : <Empty />}
+        {list.length ? (
+          <>
+            {list.map((c) => (
+              <PrinterRow key={c.id} config={c} />
+            ))}
+            <View style={{ marginTop: S.l }}>
+              <FoundPrinters disco={disco} savedSerials={savedSerials} onPick={addFound} title="More printers on your network" />
+            </View>
+          </>
+        ) : (
+          <Empty found={<FoundPrinters disco={disco} savedSerials={savedSerials} onPick={addFound} />} anyFound={disco.found.length > 0} />
+        )}
       </ScrollView>
     </View>
   );
@@ -84,13 +105,16 @@ function PrinterRow({ config }: { config: PrinterConfig }) {
   );
 }
 
-function Empty() {
+function Empty({ found, anyFound }: { found: ReactNode; anyFound: boolean }) {
   return (
     <View style={styles.empty}>
       <Txt v="display">Add your printer</Txt>
       <Txt v="body" color={C.muted}>
-        BamLan talks to your printer directly over your Wi-Fi. No cloud, no account. You need three things from the
-        printer’s screen:
+        BamLan talks to your printer directly over your Wi-Fi. No cloud, no account.
+      </Txt>
+      {found}
+      <Txt v="body" color={C.muted} style={{ marginTop: S.s }}>
+        To add one by hand, you need three things from the printer’s screen:
       </Txt>
       <View style={{ gap: S.s }}>
         {[
@@ -111,7 +135,7 @@ function Empty() {
         this one.
       </Txt>
       <View style={{ gap: S.m, marginTop: S.s }}>
-        <Btn kind="primary" label="Add printer" onPress={() => router.push('/edit')} />
+        <Btn kind={anyFound ? 'plain' : 'primary'} label="Add printer by hand" onPress={() => router.push('/edit')} />
         <Btn
           kind="ghost"
           label="Try the demo printer"

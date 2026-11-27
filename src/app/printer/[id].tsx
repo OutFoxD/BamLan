@@ -16,6 +16,7 @@ import { cmd } from '@/lib/bambu/commands';
 import { hold } from '@/lib/bambu/holds';
 import { modelInfo } from '@/lib/bambu/models';
 import { activeTray } from '@/lib/format';
+import { useDiscovery } from '@/store/discovery';
 import { useLink, useSnapshot } from '@/store/printers';
 import { accentFor, C, S } from '@/theme/tokens';
 
@@ -27,6 +28,8 @@ export default function PrinterScreen() {
   const toast = useToast();
   const [focused, setFocused] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // While the printer is unreachable, listen for it: if it moved to a new IP, the saved address is fixed.
+  useDiscovery(snap.status === 'offline' && snap.errorKind === 'unreachable');
 
   useFocusEffect(
     useCallback(() => {
