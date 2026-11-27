@@ -125,15 +125,31 @@ function FanBar({
         </Txt>
       </View>
       <View style={styles.fanBar} accessibilityRole="adjustable" accessibilityLabel={`${label} fan`} accessibilityValue={{ now: value, min: 0, max: 100 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Turn ${label.toLowerCase()} fan off`}
+          hitSlop={{ top: 10, bottom: 10 }}
+          onPress={() => {
+            tap();
+            onChange(0);
+          }}
+          style={[styles.fanOff, lit === 0 && { backgroundColor: C.text }]}
+        >
+          <Txt v="small" color={lit === 0 ? C.base : C.muted}>
+            Off
+          </Txt>
+        </Pressable>
         {Array.from({ length: steps }, (_, i) => {
           const pct = (i + 1) * 10;
           return (
             <Pressable
               key={i}
+              accessibilityRole="button"
+              accessibilityLabel={`${label} fan ${pct} percent`}
               hitSlop={{ top: 10, bottom: 10 }}
               onPress={() => {
                 tap();
-                onChange(lit === i + 1 && i === 0 ? 0 : pct);
+                onChange(pct);
               }}
               style={[styles.fanSeg, { backgroundColor: i < lit ? accent : C.raised }]}
             />
@@ -256,6 +272,7 @@ const styles = StyleSheet.create({
   fanHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: S.s },
   fanBar: { flexDirection: 'row', gap: 4, height: 22 },
   fanSeg: { flex: 1, borderRadius: 3 },
+  fanOff: { width: 44, borderRadius: 3, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
   jogHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   jogRow: { flexDirection: 'row', gap: S.xl, justifyContent: 'center' },
   pad: { width: 3 * 56 + 2 * 8, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

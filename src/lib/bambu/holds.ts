@@ -34,11 +34,12 @@ export const hold = {
     confirmed: (s) => s.speedLevel === level,
   }),
 
-  // Printers report fan speed in 1/15 steps, so allow one step of slack.
+  // Printers report fan speed in 1/15 steps, so allow one step of slack —
+  // except for off, which must really read 0 (10% is not off).
   fan: (fan: FanId, percent: number): Hold => ({
     key: `fan:${fan}`,
     apply: (s) => ({ ...s, fans: { ...s.fans, [fan]: percent } }),
-    confirmed: (s) => Math.abs(s.fans[fan] - percent) <= 10,
+    confirmed: (s) => (percent === 0 ? s.fans[fan] === 0 : Math.abs(s.fans[fan] - percent) <= 10),
   }),
 
   target: (heater: 'nozzle' | 'bed', temp: number): Hold => ({

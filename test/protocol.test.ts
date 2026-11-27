@@ -294,6 +294,16 @@ test('holds survive stale reports, release on confirm or timeout', async () => {
   }
 });
 
+test('fan off: a 10% report does not count as off', () => {
+  const base = normalize(demoReport());
+  const h = hold.fan('part', 0);
+  assert.equal(h.apply(base).fans.part, 0);
+  assert.equal(h.confirmed({ ...base, fans: { ...base.fans, part: 10 } }), false);
+  assert.equal(h.confirmed({ ...base, fans: { ...base.fans, part: 0 } }), true);
+  assert.equal(hold.fan('aux', 60).confirmed({ ...base, fans: { ...base.fans, aux: 70 } }), true);
+  assert.equal(fanGcode('part', 0), 'M106 P1 S0');
+});
+
 test('large (300 KB) report across tiny chunks', async () => {
   const printer = await fakePrinter({ bigPayload: true });
   const conn = new PrinterConnection(config(), nodeOpener(printer.port, 1000));
