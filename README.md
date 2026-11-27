@@ -3,7 +3,7 @@
 A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks to the printer directly over your Wi-Fi: no cloud, no account.
 
 - Live status: progress, layers, time left and ETA, current step, errors (HMS codes link to the Bambu wiki)
-- Camera: X1 / P2 / H2 (RTSPS) and P1 / A1 (JPEG stream), with full screen
+- Camera: X1 / P2 / H2 (RTSPS, hardware-decoded) and P1 / A1 (JPEG stream), with full screen
 - Controls: pause, resume, stop, chamber light, speed profile, nozzle and bed temperature, fans, jog and home, extrude and retract
 - AMS: spool colours, material, remaining filament, humidity
 - Several printers at once, plus a built-in demo printer
@@ -50,11 +50,12 @@ A standalone APK that doesn't need the dev server: `npx eas-cli@latest build -p 
 
 The MQTT client is a small hand-written one (`src/lib/net/mqtt.ts`) on top of `react-native-tcp-socket`, with certificate checks off for the printer's self-signed cert. X1 printers send full reports; P1 and A1 send deltas, which `src/lib/bambu/state.ts` merges.
 
-The camera has four modes (per printer, in its settings):
+The camera doesn't use a native video player. For X1 / P2 / H2 the app runs its own small RTSP client (`src/lib/camera/rtsp.ts`: TLS, Basic/Digest auth, RTP over TCP, H.264 depacketizing) and hands the frames to a WebView that decodes them with the phone's hardware decoder through WebCodecs (`src/lib/camera/decoderHtml.ts`). P1 / A1 use the JPEG stream.
 
-- **Auto**: for RTSPS printers, the app terminates TLS itself and hands the video player (libVLC via `expo-libvlc-player`) a plain `rtsp://127.0.0.1` URL. P1 / A1 use the JPEG stream.
-- **Direct**: libVLC opens `rtsps://` itself and certificate prompts are auto-accepted. Try this if Auto shows no picture.
-- **Custom URL**: any stream, e.g. a go2rtc or mediamtx restream on your network.
+Camera modes, per printer in its settings:
+
+- **Auto**: the right stream for the model.
+- **Custom URL**: any `rtsp://` or `rtsps://` H.264 stream, e.g. a go2rtc or mediamtx restream.
 - **Off**
 
 ## Project layout
@@ -75,14 +76,18 @@ test/               protocol tests against a fake TLS "printer"
 npm run typecheck
 npx expo lint
 npm run test:protocol   # MQTT client + connection + parsing against a TLS MQTT broker posing as a printer
+npm run test:camera     # RTSP client against a GStreamer RTSPS server posing as an X1 camera
 ```
+
+`test:camera` needs `python3.12`, `python3-gi`, `gir1.2-gst-rtsp-server-1.0` and the GStreamer good/ugly plugins (`apt install …` on Debian/Ubuntu).
 
 ## Not done yet
 
 - Reprint from SD card (needs an implicit-FTPS client for port 990)
 - Notification when a print finishes (needs a background task or foreground service)
 - Second nozzle on the H2D, AMS slot controls (load, unload, edit filament)
-- Only tested against a simulated printer so far. iOS builds but is untested.
+- iOS builds but is untested.
+- Android builds are 64-bit ARM only (`expo-build-properties` → `buildArchs`), which covers current phones but not old 32-bit ones or x86 emulators.
 - Android 17: once the app targets SDK 37 it must request `ACCESS_LOCAL_NETWORK` at runtime. Expo SDK 58 targets 36, which still has LAN access implicitly.
 
 Protocol details are thanks to the community reverse-engineering in [ha-bambulab](https://github.com/greghesp/ha-bambulab) and [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI).

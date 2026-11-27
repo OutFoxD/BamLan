@@ -7,7 +7,7 @@ import { modelInfo, PrinterModel } from '@/lib/bambu/models';
 import { C } from '@/theme/tokens';
 import { CameraFrame } from './CameraFrame';
 import { JpegCamera } from './JpegCamera';
-import { RtspCamera } from './RtspCamera';
+import { H264Camera } from './H264Camera';
 
 type StreamState = { playing: boolean; error: string | null };
 
@@ -45,26 +45,24 @@ export function CameraView({
   else if (config.cameraMode === 'off') off = 'Camera is turned off in printer settings';
   else if (config.cameraMode !== 'custom' && model.camera === 'none') off = 'This printer has no camera';
 
+  const custom = config.cameraMode === 'custom';
+  if (!off && custom && !config.cameraUrl?.trim()) off = 'Set a camera URL in printer settings';
+  const rtspUrl = custom
+    ? (config.cameraUrl ?? '').trim()
+    : `rtsps://bblp:${encodeURIComponent(config.accessCode.trim())}@${config.host.trim()}:322/streaming/live/1`;
+
   const stream =
-    off || !active ? null : config.cameraMode === 'custom' ? (
-      <RtspCamera key={streamKey} mode="custom" host={config.host} accessCode={config.accessCode} customUrl={config.cameraUrl} onState={setState} />
-    ) : model.camera === 'jpeg' ? (
+    off || !active ? null : !custom && model.camera === 'jpeg' ? (
       <JpegCamera key={streamKey} host={config.host} accessCode={config.accessCode} onState={setState} />
     ) : (
-      <RtspCamera
-        key={streamKey}
-        mode={config.cameraMode === 'direct' ? 'direct' : 'relay'}
-        host={config.host}
-        accessCode={config.accessCode}
-        onState={setState}
-      />
+      <H264Camera key={streamKey} url={rtspUrl} onState={setState} />
     );
 
   const hint =
-    model.camera === 'rtsp' && config.cameraMode !== 'custom'
-      ? ' On the printer, turn on LAN Mode Liveview.'
+    model.camera === 'rtsp' && !custom && /reach|closed|answer/.test(state.error ?? '')
+      ? ' Is LAN Mode Liveview on?'
       : '';
-  const message = off ?? (state.error ? state.error + '.' + hint : null);
+  const message = off ?? (state.error ? state.error.replace(/\.$/, '') + '.' + hint : null);
   const loading = !off && active && !state.playing && !state.error;
 
   const frame = (fullscreen: boolean) => (

@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { cmd } from '@/lib/bambu/commands';
 import type { ConnSnapshot, PrinterLink } from '@/lib/bambu/connection';
+import { Hold, hold } from '@/lib/bambu/holds';
 import { restartDemo } from '@/lib/bambu/demo';
 import { isActive } from '@/lib/bambu/state';
 import { activeTray, clockIn, duration, jobColor, STATE_LABEL } from '@/lib/format';
@@ -30,7 +31,7 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
   else if (showTime) headline = `${duration(p.remainingMin)} left`;
   else headline = STATE_LABEL[p.state];
 
-  const send = (c: ReturnType<typeof cmd.pause>) => onSent(link.send(c));
+  const send = (c: ReturnType<typeof cmd.pause>, h?: Hold) => onSent(link.send(c, h));
 
   return (
     <Panel style={styles.panel}>
@@ -87,14 +88,14 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
               accent={C.paused}
               label="Resume"
               icon={<MaterialCommunityIcons name="play" size={20} color={inkOn(C.paused)} />}
-              onPress={() => send(cmd.resume())}
+              onPress={() => send(cmd.resume(), hold.state('printing'))}
               style={{ flex: 1 }}
             />
           ) : (
             <Btn
               label="Pause"
               icon={<MaterialCommunityIcons name="pause" size={20} color={C.text} />}
-              onPress={() => send(cmd.pause())}
+              onPress={() => send(cmd.pause(), hold.state('paused'))}
               style={{ flex: 1 }}
             />
           )}
@@ -118,7 +119,7 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
             label="Stop print"
             onPress={() => {
               setConfirmStop(false);
-              send(cmd.stop());
+              send(cmd.stop(), { ...hold.state('failed'), confirmed: (s) => !isActive(s.state) });
             }}
             style={{ flex: 1 }}
           />

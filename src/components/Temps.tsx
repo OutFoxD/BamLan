@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { cmd, heaterGcode, HeaterId } from '@/lib/bambu/commands';
 import type { PrinterLink } from '@/lib/bambu/connection';
+import { hold } from '@/lib/bambu/holds';
 import type { PrinterStatus, Temp } from '@/lib/bambu/state';
 import { C, R, S } from '@/theme/tokens';
 import { Sheet } from './Sheet';
@@ -30,8 +31,8 @@ export function Temps({ link, p, onSent }: { link: PrinterLink; p: PrinterStatus
   const [editing, setEditing] = useState<'nozzle' | 'bed' | null>(null);
 
   const set = (heater: HeaterId, value: number) => {
-    const key = heater === 'nozzle' ? 'nozzle_target_temper' : 'bed_target_temper';
-    onSent(link.send(cmd.gcode(heaterGcode(heater, value)), { [key]: value }));
+    if (heater === 'chamber') return;
+    onSent(link.send(cmd.gcode(heaterGcode(heater, value)), hold.target(heater, value)));
   };
 
   return (

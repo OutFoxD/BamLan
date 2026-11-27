@@ -5,9 +5,13 @@
 import { TlsOpener, utf8Decode } from '../net/bytes';
 import { MqttClient, MqttError } from '../net/mqtt';
 import { Command, cmd } from './commands';
+import { DEFAULT_HOLD_MS, Hold } from './holds';
 import { modelFromProductName, PrinterModel } from './models';
 import { mergeReport, normalize, PrinterStatus, RawReport } from './state';
 
+export type { Hold } from './holds';
+
+/** 'direct' is a leftover from the VLC player and is treated as 'auto'. */
 export type CameraMode = 'auto' | 'direct' | 'custom' | 'off';
 
 export interface PrinterConfig {
@@ -40,8 +44,11 @@ export interface PrinterLink {
   subscribe(listener: () => void): () => void;
   start(): void;
   stop(): void;
-  /** Returns false if not connected. `optimistic` is merged into the local `print` state right away. */
-  send(command: Command, optimistic?: Record<string, unknown>): boolean;
+  /**
+   * Returns false if not connected. A `hold` shows the new value right away and
+   * keeps it until the printer reports it (or the hold times out).
+   */
+  send(command: Command, hold?: Hold): boolean;
   refresh(): void;
 }
 
@@ -61,6 +68,11 @@ export class PrinterConnection implements PrinterLink {
   };
   private raw: RawReport = {};
   private version: RawReport | undefined;
+  private reported: PrinterStatus | null = null;
+  private holds = new Map<string, Hold & { until: number }>();
+  private holdTimer?: ReturnType<typeof setTimeout>;
+  private flushTimer?: ReturnType<typeof setTimeout>;
+  private flushPatch: Partial<ConnSnapshot> = {};
   private client: MqttClient | null = null;
   private running = false;
   private attempt = 0;
@@ -107,19 +119,42 @@ export class PrinterConnection implements PrinterLink {
     this.generation++;
     clearTimeout(this.retryTimer);
     clearTimeout(this.noDataTimer);
+    clearTimeout(this.holdTimer);
+    clearTimeout(this.flushTimer);
+    this.flushTimer = undefined;
+    this.holds.clear();
     this.client?.end();
     this.client = null;
     this.set({ status: 'idle' });
   }
 
-  send(command: Command, optimistic?: Record<string, unknown>): boolean {
+  send(command: Command, hold?: Hold): boolean {
     if (!this.client || this.client.isClosed || this.snap.status !== 'online') return false;
     this.client.publish(this.requestTopic, JSON.stringify(command));
-    if (optimistic) {
-      this.raw = mergeReport(this.raw, { print: optimistic });
-      this.set({ printer: normalize(this.raw, this.version) });
+    if (hold) {
+      this.holds.set(hold.key, { ...hold, until: Date.now() + (hold.ms ?? DEFAULT_HOLD_MS) });
+      this.publishPrinter();
     }
     return true;
+  }
+
+  /** Printer state as reported, with any pending holds laid on top. */
+  private publishPrinter(patch: Partial<ConnSnapshot> = {}) {
+    const now = Date.now();
+    let s = this.reported;
+    if (s) {
+      for (const [key, h] of this.holds) {
+        if (h.confirmed(s) || now > h.until) this.holds.delete(key);
+      }
+      for (const h of this.holds.values()) s = h.apply(s);
+    }
+    clearTimeout(this.holdTimer);
+    if (this.holds.size) {
+      // Re-check when the next hold runs out, even if no report arrives.
+      const next = Math.min(...[...this.holds.values()].map((h) => h.until));
+      this.holdTimer = setTimeout(() => this.publishPrinter(), Math.max(50, next - now + 10));
+    }
+    this.set({ ...patch, printer: s });
   }
 
   refresh() {
@@ -221,7 +256,8 @@ export class PrinterConnection implements PrinterLink {
       this.version = msg;
       const product = msg.info.module?.find?.((m: any) => m?.name === 'ota')?.product_name;
       const detected = modelFromProductName(product) ?? null;
-      this.set({ detectedModel: detected, printer: this.snap.printer ? normalize(this.raw, this.version) : null });
+      if (this.reported) this.reported = normalize(this.raw, this.version);
+      this.publishPrinter({ detectedModel: detected });
       return;
     }
     if (!msg?.print || typeof msg.print !== 'object') return;
@@ -229,14 +265,24 @@ export class PrinterConnection implements PrinterLink {
     if (msg.print.command && msg.print.command !== 'push_status') return;
 
     this.raw = mergeReport(this.raw, { print: msg.print });
-    const patch: Partial<ConnSnapshot> = {
-      printer: normalize(this.raw, this.version),
-      lastUpdate: Date.now(),
-    };
+    const patch: Partial<ConnSnapshot> = { lastUpdate: Date.now() };
     if (this.snap.errorKind === 'nodata') {
       patch.error = null;
       patch.errorKind = null;
     }
-    this.set(patch);
+    // X1 printers can send several reports a second; re-render at most ~6x/s.
+    Object.assign(this.flushPatch, patch);
+    if (this.flushTimer) return;
+    const first = this.reported === null;
+    this.flushTimer = setTimeout(
+      () => {
+        this.flushTimer = undefined;
+        this.reported = normalize(this.raw, this.version);
+        const p = this.flushPatch;
+        this.flushPatch = {};
+        this.publishPrinter(p);
+      },
+      first ? 0 : 160,
+    );
   }
 }

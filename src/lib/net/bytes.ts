@@ -93,3 +93,31 @@ export function toBase64(bytes: Uint8Array): string {
   }
   return out;
 }
+
+export function fromBase64(s: string): Uint8Array {
+  const clean = s.replace(/[^A-Za-z0-9+/]/g, '');
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let o = 0;
+  let acc = 0;
+  let bits = 0;
+  for (let i = 0; i < clean.length; i++) {
+    acc = (acc << 6) | B64.indexOf(clean[i]);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[o++] = (acc >> bits) & 0xff;
+    }
+  }
+  return out.subarray(0, o);
+}
+
+/** Finds `needle` (ASCII) in `hay`, or -1. */
+export function indexOfAscii(hay: Uint8Array, needle: string, from = 0): number {
+  const n0 = needle.charCodeAt(0);
+  outer: for (let i = from; i <= hay.length - needle.length; i++) {
+    if (hay[i] !== n0) continue;
+    for (let j = 1; j < needle.length; j++) if (hay[i + j] !== needle.charCodeAt(j)) continue outer;
+    return i;
+  }
+  return -1;
+}

@@ -3,7 +3,7 @@
  * hardware (and for the web preview, which can't open raw sockets).
  */
 import { Command } from './commands';
-import { ConnSnapshot, PrinterConfig, PrinterLink } from './connection';
+import { ConnSnapshot, Hold, PrinterConfig, PrinterLink } from './connection';
 import { demoReport, demoVersion } from './demoData';
 import { mergeReport, normalize, RawReport } from './state';
 
@@ -94,9 +94,9 @@ export class DemoLink implements PrinterLink {
     this.patch(next);
   }
 
-  send(command: Command, optimistic?: Record<string, unknown>): boolean {
+  // The demo applies every command at once, so holds aren't needed.
+  send(command: Command, _hold?: Hold): boolean {
     const c = command as any;
-    if (optimistic) this.patch(optimistic);
     if (c.system?.command === 'ledctrl') {
       this.patch({ lights_report: [{ node: 'chamber_light', mode: c.system.led_mode }] });
     } else if (c.print?.command === 'print_speed') {

@@ -5,11 +5,6 @@ export function openTls(_host: string, _port: number, _timeoutMs: number): Promi
   return Promise.reject(new Error('Direct printer connections need the Android/iOS app'));
 }
 
-export interface LocalServer {
-  port: number;
-  close(): void;
-}
-
-export function startTlsPipe(_host: string, _port: number): Promise<LocalServer> {
-  return Promise.reject(new Error('Not available on web'));
+export function openTcp(_host: string, _port: number, _timeoutMs: number): Promise<ByteStream> {
+  return Promise.reject(new Error('Direct printer connections need the Android/iOS app'));
 }

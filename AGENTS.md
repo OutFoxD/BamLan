@@ -42,8 +42,10 @@ Docs: https://docs.expo.dev/eas/index.md
 
 ## BamLan project notes
 
-- Needs a development build. `react-native-tcp-socket` (raw TLS to the printer) and `expo-libvlc-player` (camera) are native modules, so Expo Go won't work.
+- Needs a development build. `react-native-tcp-socket` (raw TLS to the printer) and `react-native-webview` (camera decoding) are native modules, so Expo Go won't work.
+- Camera: our own RTSP client (`src/lib/camera/rtsp.ts`) + a WebView that decodes H.264 with WebCodecs. WebCodecs needs a secure context, so the WebView's `baseUrl` must stay `https://…`.
+- Controls use holds (`src/lib/bambu/holds.ts`): a new value stays on screen until the printer reports it or the hold times out. Send every command with the matching hold.
 - Web (`npm run web`) only runs the demo printer. `src/lib/net/tls.web.ts` and `src/components/camera/CameraView.web.tsx` are the web stubs.
 - `npx expo install` and `expo lint` auto-setup need api.expo.dev. If that's unreachable, take versions from `node_modules/expo/bundledNativeModules.json` and `npm install` them.
-- Protocol tests: `npm run test:protocol` spins up an aedes MQTT broker behind TLS that answers like a printer. Run them after touching anything in `src/lib/`.
+- Protocol tests: `npm run test:protocol` spins up an aedes MQTT broker behind TLS that answers like a printer. `npm run test:camera` uses a GStreamer RTSPS server as a fake X1 camera. Run them after touching anything in `src/lib/`.
 - Never commit a real access code or serial. Tests and placeholders use dummy values.

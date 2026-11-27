@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { cmd, extrudeGcode, fanGcode, FanId, HOME_GCODE, jogGcode, SPEED_LEVELS, SpeedLevel } from '@/lib/bambu/commands';
 import type { PrinterLink } from '@/lib/bambu/connection';
+import { hold } from '@/lib/bambu/holds';
 import type { PrinterStatus } from '@/lib/bambu/state';
 import { C, R, S } from '@/theme/tokens';
 import { Btn, Panel, SectionHead, tap, Txt } from './ui';
@@ -21,6 +22,8 @@ export function SpeedPicker({
   accent: string;
   onSent: (ok: boolean) => void;
 }) {
+  // Printers ignore speed changes unless a job is running.
+  const enabled = p.state === 'printing' || p.state === 'paused' || p.state === 'preparing';
   return (
     <Panel>
       <SectionHead
@@ -38,31 +41,37 @@ export function SpeedPicker({
             <Pressable
               key={s.level}
               accessibilityRole="radio"
-              accessibilityState={{ selected: on }}
+              accessibilityState={{ selected: on, disabled: !enabled }}
               accessibilityLabel={`${s.label}, ${s.percent} percent`}
+              disabled={!enabled}
               onPress={() => {
                 tap();
-                onSent(link.send(cmd.speed(s.level as SpeedLevel), { spd_lvl: s.level, spd_mag: s.percent }));
+                onSent(link.send(cmd.speed(s.level as SpeedLevel), hold.speed(s.level as SpeedLevel)));
               }}
-              style={[styles.segItem, on && { backgroundColor: accent }]}
+              style={[styles.segItem, on && { backgroundColor: enabled ? accent : C.line }]}
             >
-              <Txt v="label" color={on ? C.base : C.text} numberOfLines={1} adjustsFontSizeToFit>
+              <Txt v="label" color={on && enabled ? C.base : enabled ? C.text : C.faint} numberOfLines={1} adjustsFontSizeToFit>
                 {s.label}
               </Txt>
             </Pressable>
           );
         })}
       </View>
+      {!enabled ? (
+        <Txt v="small" color={C.muted} style={{ marginTop: S.s }}>
+          Speed can be changed while a print is running.
+        </Txt>
+      ) : null}
     </Panel>
   );
 }
 
 // ------------------------------------------------------------------ fans
 
-const FAN_ROWS: { id: FanId; label: string; key: 'part' | 'aux' | 'chamber'; raw: string }[] = [
-  { id: 'part', label: 'Part cooling', key: 'part', raw: 'cooling_fan_speed' },
-  { id: 'aux', label: 'Auxiliary', key: 'aux', raw: 'big_fan1_speed' },
-  { id: 'chamber', label: 'Chamber', key: 'chamber', raw: 'big_fan2_speed' },
+const FAN_ROWS: { id: FanId; label: string; key: 'part' | 'aux' | 'chamber' }[] = [
+  { id: 'part', label: 'Part cooling', key: 'part' },
+  { id: 'aux', label: 'Auxiliary', key: 'aux' },
+  { id: 'chamber', label: 'Chamber', key: 'chamber' },
 ];
 
 export function Fans({
@@ -86,7 +95,7 @@ export function Fans({
           value={p.fans[f.key]}
           accent={accent}
           onChange={(pct) =>
-            onSent(link.send(cmd.gcode(fanGcode(f.id, pct)), { [f.raw]: String(Math.round((pct / 100) * 15)) }))
+            onSent(link.send(cmd.gcode(fanGcode(f.id, pct)), hold.fan(f.id, pct)))
           }
         />
       ))}

@@ -228,7 +228,8 @@ function trayFrom(raw: any, amsId: number, activeGlobal: number | null): Tray {
     name: (typeof raw?.tray_sub_brands === 'string' && raw.tray_sub_brands) || type,
     color: color(raw?.tray_color),
     colors,
-    remain: empty || remain < 0 ? null : Math.min(100, remain),
+    // External spools have no RFID; they report 0 or -1 → unknown.
+    remain: empty || remain < 0 || (amsId === 255 && remain === 0) ? null : Math.min(100, remain),
     active: activeGlobal !== null && activeGlobal === global,
   };
 }

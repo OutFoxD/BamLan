@@ -13,6 +13,7 @@ import { Temps } from '@/components/Temps';
 import { Toast, useToast } from '@/components/Toast';
 import { Btn, Dot, Panel, Txt } from '@/components/ui';
 import { cmd } from '@/lib/bambu/commands';
+import { hold } from '@/lib/bambu/holds';
 import { modelInfo } from '@/lib/bambu/models';
 import { activeTray } from '@/lib/format';
 import { useLink, useSnapshot } from '@/store/printers';
@@ -106,7 +107,7 @@ export default function PrinterScreen() {
           onToggleLight={
             p?.light == null
               ? undefined
-              : () => onSent(link.send(cmd.light(!p.light), { lights_report: [{ node: 'chamber_light', mode: p.light ? 'off' : 'on' }] }))
+              : () => onSent(link.send(cmd.light(!p.light), hold.light(!p.light)))
           }
         />
 

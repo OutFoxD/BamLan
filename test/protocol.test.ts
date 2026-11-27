@@ -17,6 +17,7 @@ import { Aedes } from 'aedes';
 import { cmd, fanGcode, heaterGcode } from '../src/lib/bambu/commands';
 import { PrinterConnection, PrinterConfig } from '../src/lib/bambu/connection';
 import { demoReport, demoVersion } from '../src/lib/bambu/demoData';
+import { hold } from '../src/lib/bambu/holds';
 import { guessModelFromSerial } from '../src/lib/bambu/models';
 import { mergeReport, normalize } from '../src/lib/bambu/state';
 import { authPacket, JpegFrameParser } from '../src/lib/camera/jpegStream';
@@ -243,8 +244,8 @@ test('connects, gets full status + model, sends commands', async () => {
     assert.equal(snap.printer!.jobName, 'Cable clip v3 (x12)');
     assert.equal(snap.detectedModel, 'X1C');
 
-    assert.equal(conn.send(cmd.light(false), { lights_report: [{ node: 'chamber_light', mode: 'off' }] }), true);
-    assert.equal(conn.getSnapshot().printer!.light, false, 'optimistic update');
+    assert.equal(conn.send(cmd.light(false), hold.light(false)), true);
+    assert.equal(conn.getSnapshot().printer!.light, false, 'shows the new value at once');
     conn.send(cmd.speed(3));
     conn.send(cmd.gcode(heaterGcode('nozzle', 0)));
     await waitFor(() => printer.requests.length >= 5, 2000, 'requests');
@@ -258,6 +259,35 @@ test('connects, gets full status + model, sends commands', async () => {
     await waitFor(() => conn.getSnapshot().printer!.progress === 55, 2000, 'delta');
     assert.equal(conn.getSnapshot().printer!.state, 'paused');
     assert.equal(conn.getSnapshot().printer!.layer, 61);
+  } finally {
+    conn.stop();
+    await printer.close();
+  }
+});
+
+test('holds survive stale reports, release on confirm or timeout', async () => {
+  const printer = await fakePrinter();
+  const conn = new PrinterConnection(config(), nodeOpener(printer.port));
+  const light = (mode: string) => ({ print: { command: 'push_status', lights_report: [{ node: 'chamber_light', mode }] } });
+  try {
+    conn.start();
+    await waitFor(() => conn.getSnapshot().printer?.light === true, 5000, 'status');
+    conn.send(cmd.light(false), hold.light(false));
+    // The printer hasn't applied it yet and keeps reporting "on" — the UI must not flip back.
+    for (let i = 0; i < 3; i++) {
+      printer.publish(light('on'));
+      await new Promise((r) => setTimeout(r, 250));
+      assert.equal(conn.getSnapshot().printer!.light, false, 'stale report must not revert');
+    }
+    printer.publish(light('off')); // confirmed
+    await new Promise((r) => setTimeout(r, 300));
+    printer.publish(light('on')); // someone switched it on at the printer
+    await waitFor(() => conn.getSnapshot().printer!.light === true, 2000, 'real change after confirm');
+
+    // A command the printer ignores: the hold expires and the real value shows.
+    conn.send(cmd.speed(4), { ...hold.speed(4), ms: 400 });
+    assert.equal(conn.getSnapshot().printer!.speedLevel, 4);
+    await waitFor(() => conn.getSnapshot().printer!.speedLevel === 2, 2000, 'expired hold');
   } finally {
     conn.stop();
     await printer.close();

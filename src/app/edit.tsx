@@ -14,8 +14,7 @@ import { C, F, R, S, T } from '@/theme/tokens';
 
 const CAMERA_MODES: { id: CameraMode; label: string; help: string }[] = [
   { id: 'auto', label: 'Auto', help: 'Picks the right stream for your model.' },
-  { id: 'direct', label: 'Direct', help: 'X1, P2 and H2: let the video player open rtsps:// itself. Try this if Auto shows no picture.' },
-  { id: 'custom', label: 'Custom URL', help: 'Any stream URL, e.g. a go2rtc or mediamtx restream on your network.' },
+  { id: 'custom', label: 'Custom URL', help: 'An rtsp:// or rtsps:// stream with H.264 video, e.g. a go2rtc or mediamtx restream.' },
   { id: 'off', label: 'Off', help: 'No camera. Saves battery and bandwidth.' },
 ];
 
@@ -31,7 +30,7 @@ export default function EditPrinter() {
   const [serial, setSerial] = useState(existing?.serial ?? '');
   const [code, setCode] = useState(existing?.accessCode ?? '');
   const [model, setModel] = useState<PrinterModel | undefined>(existing?.model);
-  const [camera, setCamera] = useState<CameraMode>(existing?.cameraMode ?? 'auto');
+  const [camera, setCamera] = useState<CameraMode>(existing?.cameraMode === 'direct' ? 'auto' : existing?.cameraMode ?? 'auto');
   const [cameraUrl, setCameraUrl] = useState(existing?.cameraUrl ?? '');
   const [showCode, setShowCode] = useState(false);
   const [test, setTest] = useState<TestState>({ running: false, result: null, ok: false });
