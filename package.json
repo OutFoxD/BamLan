@@ -56,7 +56,9 @@
     "test:features": "tsx test/features.test.ts",
     "web-demo": "node scripts/web-demo.mjs",
     "postinstall": "patch-package",
-    "test:ftps": "tsx test/ftps.test.ts"
+    "test:ftps": "tsx test/ftps.test.ts",
+    "test:firmware": "tsx test/firmware.test.ts",
+    "test:sdcard": "tsx test/sdcard.test.ts"
   },
   "private": true
 }

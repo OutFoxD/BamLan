@@ -1,0 +1,54 @@
+/**
+ * Web stub: the web build only runs the demo printer and can't save files.
+ * Same exports as local.ts.
+ */
+export interface LocalFile {
+  uri: string;
+  name: string;
+  size: number;
+}
+
+export const canKeepFiles = false;
+
+const unsupported = () => new Error('Saving files needs the Android/iOS app');
+
+export async function downloadFirmware(
+  _url: string,
+  _name: string,
+  _onProgress: (bytes: number, total: number) => void,
+  _signal: AbortSignal,
+): Promise<LocalFile> {
+  throw unsupported();
+}
+
+export function openReader(
+  _f: LocalFile,
+  _chunkSize?: number,
+): {
+  size: number;
+  next: () => Promise<Uint8Array | null>;
+  close: () => void;
+} {
+  throw unsupported();
+}
+
+export function cachedCopy(_printerId: string, _remotePath: string, _size: number): LocalFile | null {
+  return null;
+}
+
+export function newCopy(
+  _printerId: string,
+  _remotePath: string,
+): { write: (chunk: Uint8Array) => Promise<void>; finish: () => LocalFile; discard: () => void } {
+  throw unsupported();
+}
+
+export function forgetCopy(_printerId: string, _remotePath: string) {}
+
+export async function openInApp(_f: LocalFile, _mimeType: string): Promise<boolean> {
+  return false;
+}
+
+export async function share(_f: LocalFile, _mimeType: string): Promise<void> {
+  throw unsupported();
+}

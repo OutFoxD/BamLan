@@ -30,9 +30,11 @@ WHAT YOU GET
 • Several printers at once
 • Finds printers on your network by itself, so you only type the access code
 • Printer messages (HMS codes) with a link to their explanation
+• Firmware updates in LAN mode: copies Bambu Lab's offline package to the printer's microSD card
+• SD card browser: timelapses and print files, to open, share or delete
 
 PRIVATE BY DESIGN
-BamLan has no servers and collects no data. It only talks to the printers you add, directly on your local network. Access codes are kept in your phone's encrypted storage.
+BamLan has no servers and collects no data. It talks to the printers you add, directly on your local network, and only goes online to fetch firmware from Bambu Lab when you ask. Access codes are kept in your phone's encrypted storage.
 
 WORKS WITH
 Bambu Lab printers in LAN Only mode, including X1, X1 Carbon, X1E, P1P, P1S, P2S, A1, A1 mini, H2D, H2S and H2C. On recent firmware, also turn on Developer Mode on the printer so it accepts commands from apps like this one. For the camera on X1, P2 and H2 printers, turn on LAN Mode Liveview. Your phone must be on the same network as the printer.

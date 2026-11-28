@@ -14,7 +14,7 @@ em{color:#9BA1A8;font-style:normal}strong{color:#ECE8E1}
 <h2>Who is responsible</h2>
 <p>BamLan is a hobby project by {{DEVELOPER_NAME}}. Contact: {{CONTACT_EMAIL}}.</p>
 <h2>The short version</h2>
-<p>BamLan does not collect, send or sell any personal data. There are no accounts, no analytics, no advertising, no crash reporting and no servers of ours. The app only talks to the 3D printers you add, directly on your local network.</p>
+<p>BamLan does not collect, send or sell any personal data. There are no accounts, no analytics, no advertising, no crash reporting and no servers of ours. The app talks to the 3D printers you add, directly on your local network. It only goes online when you open a printer&#39;s Firmware screen, to look up and download firmware from Bambu Lab.</p>
 <h2>What the app stores, and where</h2>
 <p>Everything stays on your phone:</p>
 <ul>
@@ -27,6 +27,8 @@ em{color:#9BA1A8;font-style:normal}strong{color:#ECE8E1}
 <li>BamLan connects only to the printers you add (or that announce themselves on your local network), using your local network.</li>
 <li>To find printers, the app listens for the announcements Bambu Lab printers send on your local network and sends a search request on it. These messages never leave your local network.</li>
 <li>When you tap a printer message (HMS code), the app opens the matching page of Bambu Lab&#39;s public wiki in your browser. That website is run by Bambu Lab under its own privacy policy.</li>
+<li>When you open a printer&#39;s Firmware screen, the app looks up the newest firmware for that printer model on Bambu Lab&#39;s public wiki (wiki.bambulab.com) and firmware download page (bambulab.com, read in a hidden in-app browser view). If you then choose to copy an update to the printer, it downloads the firmware package from Bambu Lab&#39;s download server. These requests name only the printer model; they don&#39;t include your printer&#39;s serial number, access code or anything about you. Like any website, Bambu Lab sees your internet address. These services are run by Bambu Lab under its own privacy policy.</li>
+<li>Files you open or share from the printer&#39;s SD card are downloaded from the printer over your local network into the app&#39;s cache on your phone.</li>
 </ul>
 <p>The app does not contact any other server on the internet.</p>
 <h2>Permissions</h2>
@@ -47,9 +49,9 @@ em{color:#9BA1A8;font-style:normal}strong{color:#ECE8E1}
 <h1>Datenschutzerklärung (Deutsch)</h1>
 <p><em>Stand: 28. November 2026</em></p>
 <p><strong>Verantwortlich:</strong> {{DEVELOPER_NAME}}, Kontakt: {{CONTACT_EMAIL}}. BamLan ist ein privates Hobbyprojekt.</p>
-<p><strong>Kurz gesagt:</strong> BamLan erhebt, überträgt und verkauft keine personenbezogenen Daten. Es gibt keine Konten, keine Analyse, keine Werbung, keine Absturzberichte und keine eigenen Server. Die App spricht nur mit den 3D-Druckern, die du hinzufügst, direkt in deinem lokalen Netzwerk.</p>
+<p><strong>Kurz gesagt:</strong> BamLan erhebt, überträgt und verkauft keine personenbezogenen Daten. Es gibt keine Konten, keine Analyse, keine Werbung, keine Absturzberichte und keine eigenen Server. Die App spricht mit den 3D-Druckern, die du hinzufügst, direkt in deinem lokalen Netzwerk. Ins Internet geht sie nur auf dem Firmware-Bildschirm, um Firmware bei Bambu Lab nachzuschlagen und herunterzuladen.</p>
 <p><strong>Was gespeichert wird:</strong> Name, IP-Adresse, Seriennummer, Modell und Kameraeinstellung jedes Druckers im privaten Speicher der App, der Zugangscode im verschlüsselten Android-Speicher (Android Keystore). Alles bleibt auf deinem Telefon und wird gelöscht, wenn du den Drucker entfernst oder die App deinstallierst.</p>
-<p><strong>Netzwerk:</strong> Verbindungen nur zu deinen Druckern im lokalen Netzwerk. Zum Finden von Druckern hört die App auf die Ankündigungen der Drucker im lokalen Netzwerk und sendet dort eine Suchanfrage. Tippst du auf eine Druckermeldung (HMS-Code), öffnet sich das öffentliche Bambu-Lab-Wiki im Browser; dafür gilt die Datenschutzerklärung von Bambu Lab.</p>
+<p><strong>Netzwerk:</strong> Verbindungen zu deinen Druckern im lokalen Netzwerk. Zum Finden von Druckern hört die App auf die Ankündigungen der Drucker im lokalen Netzwerk und sendet dort eine Suchanfrage. Tippst du auf eine Druckermeldung (HMS-Code), öffnet sich das öffentliche Bambu-Lab-Wiki im Browser. Öffnest du den Firmware-Bildschirm eines Druckers, sucht die App im Bambu-Lab-Wiki und auf der Firmware-Downloadseite von Bambu Lab (in einer unsichtbaren Browseransicht) nach der neuesten Firmware für dieses Modell und lädt sie auf deinen Wunsch vom Downloadserver von Bambu Lab. Diese Anfragen nennen nur das Druckermodell, weder Seriennummer noch Zugangscode; Bambu Lab sieht wie jede Website deine IP-Adresse. Dafür gilt die Datenschutzerklärung von Bambu Lab. Sonst kontaktiert die App keine Server im Internet.</p>
 <p><strong>Berechtigungen:</strong> Netzwerkzugriff (Verbindung zu den Druckern), WLAN-/Netzwerkstatus und WLAN-Multicast (Drucker finden), Vibration (haptisches Feedback).</p>
 <p><strong>Weitergabe an Dritte:</strong> keine. Google Play kann nach Googles eigener Datenschutzerklärung Daten erheben.</p>
 <p><strong>Kinder:</strong> BamLan richtet sich nicht an Kinder.</p>

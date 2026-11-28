@@ -63,6 +63,8 @@ export default function RootLayout() {
           <Stack.Screen name="edit" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="about" />
           <Stack.Screen name="settings" />
+          <Stack.Screen name="firmware" />
+          <Stack.Screen name="files" />
         </Stack>
       ) : (
         <View style={{ flex: 1, backgroundColor: C.base }} />

@@ -7,6 +7,8 @@ A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks
 - Controls: pause, resume, stop, chamber light, speed profile, nozzle and bed temperature, fans, jog and home, extrude and retract
 - AMS: spool colours, material, remaining filament, humidity
 - Finds printers on your Wi-Fi by itself (you only type the access code), and follows them when their IP changes
+- Firmware updates in LAN mode: checks Bambu Lab for the newest version and copies the offline package to the printer's microSD card (X1, X1E, P1, A1 series), then you start the update on the printer
+- SD card browser: timelapses and print files, open, share or delete them
 - Several printers at once, plus a built-in demo printer
 
 Built with Expo SDK 58, Expo Router and TypeScript.
@@ -80,13 +82,18 @@ npx expo lint
 npm run test:protocol   # MQTT client + connection + parsing against a TLS MQTT broker posing as a printer
 npm run test:camera     # RTSP client against a GStreamer RTSPS server posing as an X1 camera
 npm run test:discovery  # announcement parsing + discovery against a fake printer on UDP
+npm run test:features   # per-model controls, preheat, filament and warm-up commands
+npm run test:firmware   # firmware versions, wiki/download-page parsing, when an SD update is allowed
+npm run test:sdcard     # shared SD card connection against an in-process FTP server, demo card
+npm run test:ftps       # FTPS client against vsftpd set up like a printer (needs root and vsftpd)
 ```
 
 `test:camera` needs `python3.12`, `python3-gi`, `gir1.2-gst-rtsp-server-1.0` and the GStreamer good/ugly plugins (`apt install …` on Debian/Ubuntu).
 
 ## Not done yet
 
-- Reprint from SD card (needs an implicit-FTPS client for port 990)
+- Reprint from SD card (the FTPS client is there now; starting a print from a file is not)
+- Firmware for H2 printers: they update from a USB stick, which the app can't write to. The Firmware screen links to the download instead.
 - Notification when a print finishes (needs a background task or foreground service)
 - Second nozzle on the H2D, AMS slot controls (load, unload, edit filament)
 - iOS builds but is untested. Discovery on iOS also needs Apple's multicast networking entitlement.

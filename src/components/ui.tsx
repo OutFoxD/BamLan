@@ -107,6 +107,20 @@ export function SectionHead({ title, right }: { title: string; right?: ReactNode
   );
 }
 
+/** A thin progress bar; `value` from 0 to 1. */
+export function Bar({ value, color = C.plate }: { value: number; color?: string }) {
+  const pct = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0)) * 100;
+  return (
+    <View
+      style={styles.bar}
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}
+    >
+      <View style={[styles.barFill, { width: `${pct}%`, backgroundColor: color }]} />
+    </View>
+  );
+}
+
 export function Dot({ color, size = 8 }: { color: string; size?: number }) {
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />;
 }
@@ -126,6 +140,8 @@ const styles = themedStyles(() => ({
     borderRadius: R.l,
     padding: S.l,
   },
+  bar: { height: 6, borderRadius: 3, backgroundColor: C.raised, overflow: 'hidden' },
+  barFill: { height: 6, borderRadius: 3 },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'baseline',

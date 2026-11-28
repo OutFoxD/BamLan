@@ -36,6 +36,7 @@ Expected rating: Everyone / PEGI 3 / USK 0.
 
 - Does your app collect or share any of the required user data types? **No**
   - Google counts data as "collected" when the app sends it off the phone. BamLan sends nothing to you or to any third party. The only things that leave the phone are the access code and print commands, and they go over TLS straight to the user's own printer on the local network. None of that is a Play "user data type" (name, email, location, contacts, photos, app activity, device IDs, …), so the answer is No.
+  - Firmware checks and downloads (only on the Firmware screen) request Bambu Lab's public wiki, download page and download server. Those requests name only the printer model, carry no user data and go to Bambu Lab, not to you, so they don't change the answer.
   - This is your declaration to make. If Google's reviewers or the form's wording ever suggest otherwise, the fallback is to declare "Other user-generated content: collected, not shared, encrypted in transit, required for the app to work".
 - The form then finishes with "No data collected" and "No data shared".
 
