@@ -7,7 +7,7 @@ import type { PrinterLink } from '@/lib/bambu/connection';
 import type { ModelInfo } from '@/lib/bambu/models';
 import type { AmsUnit, PrinterStatus, Tray } from '@/lib/bambu/state';
 import { activeTray } from '@/lib/format';
-import { C, inkOn, luminance, R, S } from '@/theme/tokens';
+import { C, R, S, inkOn, needsEdge, readable, themedStyles } from '@/theme/tokens';
 import { Sheet } from './Sheet';
 import { Btn, Panel, tap, Txt } from './ui';
 
@@ -163,7 +163,7 @@ function Spool({ tray, onPress }: { tray: Tray; onPress: () => void }) {
             style={[
               styles.fill,
               { height: `${Math.max(6, fill)}%`, backgroundColor: tray.color },
-              luminance(tray.color) < 0.03 && styles.darkEdge,
+              needsEdge(tray.color) && styles.darkEdge,
             ]}
           >
             {tray.colors.length > 1 ? (
@@ -236,10 +236,11 @@ function SpoolSheet({
           style={[
             styles.swatchBig,
             { backgroundColor: tray.empty ? C.raised : tray.color },
-            luminance(tray.empty ? C.raised : tray.color) < 0.04 && {
-              borderWidth: 1,
-              borderColor: C.faint,
-            },
+            !tray.empty &&
+              needsEdge(tray.color) && {
+                borderWidth: 1,
+                borderColor: C.faint,
+              },
           ]}
         >
           {tray.active ? <MaterialCommunityIcons name="check" size={22} color={swatchInk} /> : null}
@@ -279,7 +280,7 @@ function SpoolSheet({
       ) : (
         <Btn
           kind="primary"
-          accent={tray.empty || luminance(tray.color) < 0.06 ? C.plate : tray.color}
+          accent={tray.empty ? C.plate : readable(tray.color)}
           label={tray.empty ? `Load at ${temp}°` : `Load ${tray.type}, heat to ${temp}°`}
           disabled={busy || (tray.empty && !ext)}
           onPress={onLoad}
@@ -289,7 +290,7 @@ function SpoolSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   head: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -365,4 +366,4 @@ const styles = StyleSheet.create({
     borderColor: C.line,
   },
   fact: { gap: 2 },
-});
+}));

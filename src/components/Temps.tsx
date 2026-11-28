@@ -1,13 +1,13 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import { cmd, heaterGcode, HeaterId, presetsFor } from '@/lib/bambu/commands';
 import type { PrinterLink } from '@/lib/bambu/connection';
 import { hold } from '@/lib/bambu/holds';
 import type { ModelInfo } from '@/lib/bambu/models';
 import type { PrinterStatus, Temp } from '@/lib/bambu/state';
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles } from '@/theme/tokens';
 import { Sheet } from './Sheet';
 import { Btn, tap, Txt } from './ui';
 
@@ -247,7 +247,7 @@ function Round({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   row: { flexDirection: 'row', gap: S.m },
   tile: {
     flex: 1,
@@ -298,4 +298,4 @@ const styles = StyleSheet.create({
     backgroundColor: C.raised,
   },
   presetOn: { backgroundColor: C.text },
-});
+}));

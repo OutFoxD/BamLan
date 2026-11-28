@@ -1,15 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  TextInputProps,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, TextInputProps, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FoundPrinters } from '@/components/FoundPrinters';
@@ -22,7 +13,7 @@ import type { FoundPrinter } from '@/lib/discovery/ssdp';
 import { openTls } from '@/lib/net/tls';
 import { useDiscovery } from '@/store/discovery';
 import { newId, printers, usePrinterConfigs } from '@/store/printers';
-import { C, F, R, S, T } from '@/theme/tokens';
+import { C, F, R, S, T, themedStyles, useTheme } from '@/theme/tokens';
 
 const CAMERA_MODES: { id: CameraMode; label: string; help: string }[] = [
   { id: 'auto', label: 'Auto', help: 'Picks the right stream for your model.' },
@@ -37,6 +28,7 @@ const CAMERA_MODES: { id: CameraMode; label: string; help: string }[] = [
 type TestState = { running: boolean; result: string | null; ok: boolean; tried: boolean };
 
 export default function EditPrinter() {
+  useTheme();
   const params = useLocalSearchParams<{ id?: string; serial?: string; ip?: string; name?: string; model?: string }>();
   const { id } = params;
   const existing = id ? printers.get(id) : undefined;
@@ -370,7 +362,7 @@ function Chip({ on, label, onPress }: { on: boolean; label: string; onPress: () 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: C.base },
   input: {
     minHeight: 52,
@@ -398,4 +390,4 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     padding: S.m,
   },
-});
+}));

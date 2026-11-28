@@ -14,7 +14,7 @@ import { duration, jobColor, STATE_LABEL } from '@/lib/format';
 import type { FoundPrinter } from '@/lib/discovery/ssdp';
 import { useDiscovery } from '@/store/discovery';
 import { printers, useLink, usePrinterConfigs, useSnapshot } from '@/store/printers';
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
 
 function addFound(p: FoundPrinter) {
   router.push({
@@ -24,6 +24,7 @@ function addFound(p: FoundPrinter) {
 }
 
 export default function Home() {
+  useTheme();
   const list = usePrinterConfigs();
   const insets = useSafeAreaInsets();
   const disco = useDiscovery();
@@ -35,7 +36,7 @@ export default function Home() {
         title="Printers"
         right={
           <View style={{ flexDirection: 'row' }}>
-            <IconButton icon="information-outline" label="About BamLan" onPress={() => router.push('/about')} />
+            <IconButton icon="cog-outline" label="Settings" onPress={() => router.push('/settings')} />
             {list.length ? <IconButton icon="plus" label="Add printer" onPress={() => router.push('/edit')} /> : null}
           </View>
         }
@@ -175,7 +176,7 @@ function Empty({ found, anyFound }: { found: ReactNode; anyFound: boolean }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: C.base },
   row: {
     flexDirection: 'row',
@@ -201,4 +202,4 @@ const styles = StyleSheet.create({
     borderBottomColor: C.line,
     gap: S.m,
   },
-});
+}));

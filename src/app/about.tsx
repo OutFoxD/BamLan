@@ -6,11 +6,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Header } from '@/components/Header';
 import { Panel, Txt } from '@/components/ui';
 import licenses from '@/generated/licenses.json';
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
 
 type Pkg = { name: string; version: string; license: string; copyright: string };
 
 export default function About() {
+  useTheme();
   const insets = useSafeAreaInsets();
   const version = Constants.expoConfig?.version ?? '';
   const [open, setOpen] = useState<string | null>(null);
@@ -80,10 +81,10 @@ export default function About() {
         <Panel style={styles.gap}>
           <Txt v="title">Privacy</Txt>
           <Txt v="body" color={C.muted}>
-            BamLan has no servers, no accounts, no analytics and no ads, and it collects no data about you. It only talks
-            to the printers you add, directly over your local network. The printers’ addresses and serial numbers are
-            stored on this phone; access codes are kept in the phone’s encrypted storage. Removing a printer or the app
-            deletes them.
+            BamLan has no servers, no accounts, no analytics and no ads, and it collects no data about you. It only
+            talks to the printers you add, directly over your local network. The printers’ addresses and serial numbers
+            are stored on this phone; access codes are kept in the phone’s encrypted storage. Removing a printer or the
+            app deletes them.
           </Txt>
         </Panel>
 
@@ -133,7 +134,7 @@ export default function About() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: C.base },
   hero: { flexDirection: 'row', alignItems: 'center', gap: S.l, paddingVertical: S.m },
   icon: { width: 72, height: 72, borderRadius: R.l },
@@ -149,4 +150,4 @@ const styles = StyleSheet.create({
   licenseText: { backgroundColor: C.base, borderRadius: R.m, padding: S.m },
   pkg: { paddingVertical: 2 },
   credit: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', minHeight: 32, gap: S.m },
-});
+}));

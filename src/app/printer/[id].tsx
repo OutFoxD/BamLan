@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alerts } from '@/components/Alerts';
@@ -21,9 +21,10 @@ import { isActive } from '@/lib/bambu/state';
 import { activeTray } from '@/lib/format';
 import { useDiscovery } from '@/store/discovery';
 import { useLink, useSnapshot } from '@/store/printers';
-import { accentFor, C, S } from '@/theme/tokens';
+import { C, S, accentFor, themedStyles, useTheme } from '@/theme/tokens';
 
 export default function PrinterScreen() {
+  useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const link = useLink(id);
   const snap = useSnapshot(link);
@@ -183,9 +184,9 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: C.base },
   sub: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   content: { paddingHorizontal: S.l, gap: S.m },
   info: { flexDirection: 'row', justifyContent: 'space-between', gap: S.l },
-});
+}));

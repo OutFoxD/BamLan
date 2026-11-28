@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet } from 'react-native';
+import { Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles } from '@/theme/tokens';
 import { Txt } from './ui';
 
 /** Small bottom notice, e.g. when a command can't be sent. */
@@ -31,7 +31,11 @@ export function Toast({ msg }: { msg: string | null }) {
       pointerEvents="none"
       style={[
         styles.toast,
-        { bottom: insets.bottom + S.xl, opacity: a, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] },
+        {
+          bottom: insets.bottom + S.xl,
+          opacity: a,
+          transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+        },
       ]}
     >
       <Txt v="label" color={C.base}>
@@ -41,7 +45,7 @@ export function Toast({ msg }: { msg: string | null }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   toast: {
     position: 'absolute',
     left: S.xl,
@@ -52,4 +56,4 @@ const styles = StyleSheet.create({
     backgroundColor: C.text,
     alignItems: 'center',
   },
-});
+}));

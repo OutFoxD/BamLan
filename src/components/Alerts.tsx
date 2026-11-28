@@ -1,10 +1,10 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Linking from 'expo-linking';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import type { ConnSnapshot } from '@/lib/bambu/connection';
 import { connectionLine } from '@/lib/format';
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles } from '@/theme/tokens';
 import { Txt } from './ui';
 
 /** Connection problems and the printer's HMS messages. */
@@ -17,7 +17,11 @@ export function Alerts({ snap }: { snap: ConnSnapshot }) {
     <View style={{ gap: S.s }}>
       {line ? (
         <View style={[styles.box, bad && styles.bad]}>
-          <MaterialCommunityIcons name={bad ? 'lan-disconnect' : 'lan-pending'} size={18} color={bad ? C.danger : C.muted} />
+          <MaterialCommunityIcons
+            name={bad ? 'lan-disconnect' : 'lan-pending'}
+            size={18}
+            color={bad ? C.danger : C.muted}
+          />
           <Txt v="small" style={{ flex: 1 }}>
             {line}
           </Txt>
@@ -40,7 +44,7 @@ export function Alerts({ snap }: { snap: ConnSnapshot }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   box: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -50,4 +54,4 @@ const styles = StyleSheet.create({
     backgroundColor: C.surface,
   },
   bad: { borderLeftWidth: 3, borderLeftColor: C.danger },
-});
+}));

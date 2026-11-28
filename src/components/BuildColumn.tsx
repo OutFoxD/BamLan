@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, View } from 'react-native';
 
-import { C } from '@/theme/tokens';
+import { C, themedStyles } from '@/theme/tokens';
 
 /**
  * Job progress drawn as a stack of layers, filled bottom-up in the colour of
@@ -34,7 +34,12 @@ export function BuildColumn({
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 0.35, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, {
+          toValue: 0.35,
+          duration: 900,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
         Animated.timing(pulse, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
       ]),
     );
@@ -68,7 +73,7 @@ export function BuildColumn({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   col: { justifyContent: 'flex-end', alignItems: 'stretch', paddingBottom: 6 },
   layer: { borderRadius: 1.5 },
   plate: {
@@ -79,4 +84,4 @@ const styles = StyleSheet.create({
     borderRadius: 1.5,
     backgroundColor: C.done, // the teal plate from the logo
   },
-});
+}));

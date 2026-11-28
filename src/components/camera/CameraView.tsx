@@ -1,11 +1,11 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useEffect, useState } from 'react';
-import { Modal, StatusBar, StyleSheet, View } from 'react-native';
+import { Modal, StatusBar, View } from 'react-native';
 
 import type { PrinterConfig } from '@/lib/bambu/connection';
 import { modelInfo, PrinterModel } from '@/lib/bambu/models';
-import { C } from '@/theme/tokens';
+import { C, themedStyles } from '@/theme/tokens';
 import { CameraFrame } from './CameraFrame';
 import { CameraStrip } from './CameraStrip';
 import { JpegCamera } from './JpegCamera';
@@ -115,7 +115,7 @@ export function CameraView({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   placeholder: { aspectRatio: 16 / 9, width: '100%' },
   fullWrap: { flex: 1, backgroundColor: C.base },
-});
+}));

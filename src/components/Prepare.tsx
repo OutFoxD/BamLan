@@ -18,7 +18,7 @@ import { Hold, hold } from '@/lib/bambu/holds';
 import type { ModelInfo } from '@/lib/bambu/models';
 import type { PrinterStatus } from '@/lib/bambu/state';
 import { activeTray } from '@/lib/format';
-import { C, luminance, R, S } from '@/theme/tokens';
+import { C, R, S, needsEdge, themedStyles } from '@/theme/tokens';
 import { Sheet } from './Sheet';
 import { Btn, Panel, SectionHead, tap, Txt } from './ui';
 
@@ -141,7 +141,7 @@ export function Prepare({
                     style={[
                       styles.swatch,
                       { backgroundColor: c.color },
-                      luminance(c.color) < 0.04 && {
+                      needsEdge(c.color) && {
                         borderWidth: 1,
                         borderColor: C.faint,
                       },
@@ -237,7 +237,7 @@ function Step({ icon, text }: { icon: keyof typeof MaterialCommunityIcons.glyphM
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: S.s },
   chip: {
     width: '23%',
@@ -271,4 +271,4 @@ const styles = StyleSheet.create({
     borderRadius: R.m,
     backgroundColor: C.raised,
   },
-});
+}));

@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles } from '@/theme/tokens';
 import { tap, Txt } from '../ui';
 
 /** Shown instead of the video when there is no picture; keeps the light switch. */
@@ -46,7 +46,7 @@ export function CameraStrip({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   strip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -68,4 +68,4 @@ const styles = StyleSheet.create({
     backgroundColor: C.raised,
   },
   lightOn: { backgroundColor: C.text },
-});
+}));

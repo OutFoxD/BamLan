@@ -8,7 +8,7 @@ import { Hold, hold } from '@/lib/bambu/holds';
 import { restartDemo } from '@/lib/bambu/demo';
 import { isActive } from '@/lib/bambu/state';
 import { activeTray, clockIn, duration, jobColor, STATE_LABEL } from '@/lib/format';
-import { C, inkOn, S } from '@/theme/tokens';
+import { C, S, inkOn, themedStyles } from '@/theme/tokens';
 import { BuildColumn } from './BuildColumn';
 import { Sheet } from './Sheet';
 import { Btn, Panel, Txt } from './ui';
@@ -171,7 +171,7 @@ function Stat({ value, label, wide }: { value: string; label: string; wide?: boo
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   panel: { gap: S.l },
   idle: { flexDirection: 'row', alignItems: 'center', gap: S.l },
   idleMark: { width: 6, alignSelf: 'stretch', borderRadius: 3 },
@@ -195,4 +195,4 @@ const styles = StyleSheet.create({
   stat: { flex: 1 },
   err: { flexDirection: 'row', gap: S.s, alignItems: 'center' },
   actions: { flexDirection: 'row', gap: S.m },
-});
+}));

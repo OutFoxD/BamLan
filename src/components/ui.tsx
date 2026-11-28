@@ -6,7 +6,6 @@ import {
   Pressable,
   PressableProps,
   StyleProp,
-  StyleSheet,
   Text,
   TextProps,
   TextStyle,
@@ -14,7 +13,7 @@ import {
   ViewStyle,
 } from 'react-native';
 
-import { C, F, inkOn, R, S, T } from '@/theme/tokens';
+import { C, F, R, S, T, inkOn, themedStyles } from '@/theme/tokens';
 
 type Variant = 'hero' | 'display' | 'title' | 'lead' | 'body' | 'label' | 'small' | 'num';
 
@@ -41,7 +40,10 @@ export function Txt({
 export function tap(kind: 'light' | 'medium' | 'warn' = 'light') {
   if (Platform.OS === 'web') return;
   if (kind === 'warn') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-  else void Haptics.impactAsync(kind === 'medium' ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light);
+  else
+    void Haptics.impactAsync(
+      kind === 'medium' ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light,
+    );
 }
 
 type BtnKind = 'primary' | 'plain' | 'danger' | 'ghost';
@@ -109,7 +111,7 @@ export function Dot({ color, size = 8 }: { color: string; size?: number }) {
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />;
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   btn: {
     minHeight: 48,
     paddingHorizontal: S.l,
@@ -130,4 +132,4 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: S.m,
   },
-});
+}));

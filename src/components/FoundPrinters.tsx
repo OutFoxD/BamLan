@@ -1,9 +1,9 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import type { DiscoverySnapshot } from '@/lib/discovery/discovery';
 import type { FoundPrinter } from '@/lib/discovery/ssdp';
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles } from '@/theme/tokens';
 import { tap, Txt } from './ui';
 
 /** Printers announcing themselves on the Wi-Fi that aren't saved yet. */
@@ -79,7 +79,7 @@ export function FoundPrinters({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   searching: { flexDirection: 'row', alignItems: 'center', gap: S.s, paddingVertical: S.s },
   row: {
     flexDirection: 'row',
@@ -92,4 +92,4 @@ const styles = StyleSheet.create({
     borderColor: C.line,
     borderStyle: 'dashed',
   },
-});
+}));

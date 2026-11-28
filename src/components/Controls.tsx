@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import {
   cmd,
@@ -16,7 +16,7 @@ import type { PrinterLink } from '@/lib/bambu/connection';
 import { hold } from '@/lib/bambu/holds';
 import type { ModelInfo } from '@/lib/bambu/models';
 import type { PrinterStatus } from '@/lib/bambu/state';
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles } from '@/theme/tokens';
 import { Section } from './Section';
 import { Btn, Panel, SectionHead, tap, Txt } from './ui';
 
@@ -292,7 +292,7 @@ function Arrow({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   seg: {
     flexDirection: 'row',
     backgroundColor: C.raised,
@@ -339,4 +339,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-});
+}));

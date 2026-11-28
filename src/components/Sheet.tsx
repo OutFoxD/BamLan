@@ -1,8 +1,8 @@
 import { ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles } from '@/theme/tokens';
 import { Txt } from './ui';
 
 export function Sheet({
@@ -31,7 +31,7 @@ export function Sheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   backdrop: { flex: 1, backgroundColor: 'rgba(10,9,14,0.6)' },
   sheet: {
     backgroundColor: C.surface,
@@ -48,4 +48,4 @@ const styles = StyleSheet.create({
     backgroundColor: C.line,
     marginBottom: S.l,
   },
-});
+}));

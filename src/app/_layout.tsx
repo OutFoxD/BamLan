@@ -13,10 +13,11 @@ import { useEffect, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { loadAppearance } from '@/store/appearance';
 import { printers } from '@/store/printers';
-import { C } from '@/theme/tokens';
+import { C, useTheme } from '@/theme/tokens';
 
-void SystemUI.setBackgroundColorAsync(C.base);
+const appearance = loadAppearance();
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -28,9 +29,14 @@ export default function RootLayout() {
     BarlowCondensed_700Bold,
   });
   const [ready, setReady] = useState(printers.loaded);
+  useTheme();
 
   useEffect(() => {
-    void printers.load().then(() => {
+    void SystemUI.setBackgroundColorAsync(C.base);
+  });
+
+  useEffect(() => {
+    void Promise.all([printers.load(), appearance]).then(() => {
       printers.setActive(AppState.currentState !== 'background');
       setReady(true);
     });
@@ -43,7 +49,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style={C.bar} />
       {fontsLoaded && ready ? (
         <Stack
           screenOptions={{
@@ -56,6 +62,7 @@ export default function RootLayout() {
           <Stack.Screen name="printer/[id]" />
           <Stack.Screen name="edit" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="about" />
+          <Stack.Screen name="settings" />
         </Stack>
       ) : (
         <View style={{ flex: 1, backgroundColor: C.base }} />

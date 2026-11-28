@@ -1,9 +1,9 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { ReactNode, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { prefs } from '@/store/storage';
-import { C, S } from '@/theme/tokens';
+import { C, S, themedStyles } from '@/theme/tokens';
 import { Panel, tap, Txt } from './ui';
 
 const KEY = 'ui.sections';
@@ -111,9 +111,9 @@ export function Section({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   head: { flexDirection: 'row', alignItems: 'center', gap: S.m, minHeight: 32 },
   toggle: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: S.m },
   summary: { flex: 1, textAlign: 'right' },
   action: { flexDirection: 'row', alignItems: 'center', gap: S.m },
-});
+}));

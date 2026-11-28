@@ -2,7 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import { C, R, S } from '@/theme/tokens';
+import { C, R, S, themedStyles } from '@/theme/tokens';
 import { tap, Txt } from '../ui';
 
 /** 16:9 frame with the light switch and a status line on top of the picture. */
@@ -72,7 +72,7 @@ export function CameraFrame({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   frame: {
     aspectRatio: 16 / 9,
     width: '100%',
@@ -105,4 +105,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(27,26,32,0.72)',
   },
-});
+}));
