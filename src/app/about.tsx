@@ -1,0 +1,128 @@
+import Constants from 'expo-constants';
+import { useMemo, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Header } from '@/components/Header';
+import { Panel, Txt } from '@/components/ui';
+import licenses from '@/generated/licenses.json';
+import { C, R, S } from '@/theme/tokens';
+
+type Pkg = { name: string; version: string; license: string; copyright: string };
+
+export default function About() {
+  const insets = useSafeAreaInsets();
+  const version = Constants.expoConfig?.version ?? '';
+  const [open, setOpen] = useState<string | null>(null);
+
+  const groups = useMemo(() => {
+    const m = new Map<string, Pkg[]>();
+    for (const p of licenses.packages as Pkg[]) m.set(p.license, [...(m.get(p.license) ?? []), p]);
+    return [...m.entries()].sort((a, b) => b[1].length - a[1].length);
+  }, []);
+  const texts = licenses.texts as Record<string, string>;
+
+  return (
+    <View style={styles.screen}>
+      <Header title="About" back />
+      <ScrollView contentContainerStyle={{ padding: S.l, gap: S.m, paddingBottom: insets.bottom + S.xxl }}>
+        <View style={styles.hero}>
+          <Image source={require('../../assets/icon.png')} style={styles.icon} accessibilityIgnoresInvertColors />
+          <View>
+            <Txt v="display">BamLan</Txt>
+            <Txt v="small" color={C.muted}>
+              Version {version}
+            </Txt>
+          </View>
+        </View>
+
+        <Panel style={styles.gap}>
+          <Txt v="title">Independent app</Txt>
+          <Txt v="body" color={C.muted}>
+            BamLan is an independent app. It is not made, endorsed, sponsored or supported by Bambu Lab. Bambu Lab and
+            the names of its printers are trademarks of their owner and appear here only to say which printers the app
+            works with.
+          </Txt>
+        </Panel>
+
+        <Panel style={styles.gap}>
+          <Txt v="title">Use at your own risk</Txt>
+          <Txt v="body" color={C.muted}>
+            BamLan sends commands to your printer: it heats, moves, pauses and stops it. Only control a printer you can
+            keep an eye on, and follow the printer maker’s safety instructions. The app is provided as is, without any
+            warranty, and you use it at your own risk.
+          </Txt>
+        </Panel>
+
+        <Panel style={styles.gap}>
+          <Txt v="title">Privacy</Txt>
+          <Txt v="body" color={C.muted}>
+            BamLan has no servers, no accounts, no analytics and no ads, and it collects no data about you. It only talks
+            to the printers you add, directly over your local network. The printers’ addresses and serial numbers are
+            stored on this phone; access codes are kept in the phone’s encrypted storage. Removing a printer or the app
+            deletes them.
+          </Txt>
+        </Panel>
+
+        <Panel style={styles.gap}>
+          <Txt v="title">Open-source software</Txt>
+          <Txt v="small" color={C.muted}>
+            BamLan is built with these open-source components. Tap a license to read it.
+          </Txt>
+          {groups.map(([license, pkgs]) => (
+            <View key={license} style={{ gap: S.xs }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: open === license }}
+                onPress={() => setOpen(open === license ? null : license)}
+                style={styles.licenseHead}
+              >
+                <Txt v="label">{license}</Txt>
+                <Txt v="small" color={C.plate}>
+                  {open === license ? 'Hide license' : 'Show license'}
+                </Txt>
+              </Pressable>
+              {open === license && texts[license] ? (
+                <View style={styles.licenseText}>
+                  <Txt v="small" color={C.muted} selectable>
+                    {texts[license]}
+                  </Txt>
+                </View>
+              ) : null}
+              {pkgs.map((p) => (
+                <View key={p.name} style={styles.pkg}>
+                  <Txt v="small">
+                    {p.name}
+                    {p.version ? ` ${p.version}` : ''}
+                  </Txt>
+                  {p.copyright ? (
+                    <Txt v="small" color={C.faint}>
+                      {p.copyright}
+                    </Txt>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          ))}
+        </Panel>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: C.base },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: S.l, paddingVertical: S.m },
+  icon: { width: 72, height: 72, borderRadius: R.l },
+  gap: { gap: S.s },
+  licenseHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    paddingTop: S.m,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.line,
+  },
+  licenseText: { backgroundColor: C.base, borderRadius: R.m, padding: S.m },
+  pkg: { paddingVertical: 2 },
+});

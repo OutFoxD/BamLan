@@ -54,6 +54,7 @@ export default function RootLayout() {
           <Stack.Screen name="index" />
           <Stack.Screen name="printer/[id]" />
           <Stack.Screen name="edit" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="about" />
         </Stack>
       ) : (
         <View style={{ flex: 1, backgroundColor: C.base }} />

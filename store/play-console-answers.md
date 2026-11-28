@@ -1,0 +1,63 @@
+# Play Console: App content answers
+
+Play Console → Policy → App content. These are the answers that match what the app does today. If the app changes (analytics, ads, accounts, …), revisit them.
+
+## Privacy policy
+
+URL of the hosted `privacy-policy.html` (see `README.md` in this folder).
+
+## App access
+
+**All or some functionality is restricted** → add instructions:
+
+> BamLan controls Bambu Lab 3D printers on the user's local network, so the full app needs such a printer on the same Wi-Fi. No login is needed. To review without a printer, tap **"Try the demo printer"** on the first screen: it opens a simulated printer with every screen and control (status, camera placeholder, pause/resume/stop, temperatures, fans, AMS, move).
+
+## Ads
+
+**No**, the app does not contain ads.
+
+## Content rating (IARC questionnaire)
+
+- Category: **All other app types** (utility / productivity)
+- Violence, fear, sexuality, language, controlled substances, gambling: **No** to all
+- Users can interact or exchange content with each other: **No**
+- Shares the user's current physical location: **No**
+- Allows purchases of digital goods: **No**
+- Unrestricted internet / web browser: **No**
+
+Expected rating: Everyone / PEGI 3 / USK 0.
+
+## Target audience and content
+
+- Target age groups: **18 and over** (the app controls hot, moving machinery and isn't made for children)
+- Appeals to children: **No**
+
+## Data safety
+
+- Does your app collect or share any of the required user data types? **No**
+  - Google counts data as "collected" when the app sends it off the phone. BamLan sends nothing to you or to any third party. The only things that leave the phone are the access code and print commands, and they go over TLS straight to the user's own printer on the local network. None of that is a Play "user data type" (name, email, location, contacts, photos, app activity, device IDs, …), so the answer is No.
+  - This is your declaration to make. If Google's reviewers or the form's wording ever suggest otherwise, the fallback is to declare "Other user-generated content: collected, not shared, encrypted in transit, required for the app to work".
+- The form then finishes with "No data collected" and "No data shared".
+
+## Other declarations
+
+- Government app: **No**
+- Financial features: **None**
+- Health: **None**
+- News app: **No**
+- COVID-19 contact tracing / status: **No**
+- Advertising ID: **No** (the app doesn't use it)
+- Foreground services, exact alarms, special permissions: **none used**
+
+## Permissions the release build asks for
+
+From the merged Android manifest (checked with `expo prebuild`):
+
+| Permission | Why |
+| --- | --- |
+| `INTERNET` | TCP/TLS connections to the printer on the LAN |
+| `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` | Discovery socket setup |
+| `CHANGE_WIFI_MULTICAST_STATE` | Receiving printer announcements (multicast) |
+| `VIBRATE` | Haptic feedback |
+
+Storage, overlay and microphone permissions that the toolchain adds by default are removed via `android.blockedPermissions` in `app.json`.

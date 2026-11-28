@@ -17,6 +17,7 @@
     "expo-router": "~58.0.33",
     "expo-screen-orientation": "~58.0.4",
     "expo-secure-store": "~58.0.3",
+    "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "react": "19.3.0",
@@ -46,7 +47,8 @@
     "test:protocol": "tsx test/protocol.test.ts",
     "lint": "expo lint",
     "test:camera": "tsx test/camera.test.ts",
-    "test:discovery": "tsx test/discovery.test.ts"
+    "test:discovery": "tsx test/discovery.test.ts",
+    "licenses": "node scripts/licenses.mjs"
   },
   "private": true
 }

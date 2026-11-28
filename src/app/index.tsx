@@ -30,7 +30,12 @@ export default function Home() {
     <View style={styles.screen}>
       <Header
         title="Printers"
-        right={list.length ? <IconButton icon="plus" label="Add printer" onPress={() => router.push('/edit')} /> : null}
+        right={
+          <View style={{ flexDirection: 'row' }}>
+            <IconButton icon="information-outline" label="About BamLan" onPress={() => router.push('/about')} />
+            {list.length ? <IconButton icon="plus" label="Add printer" onPress={() => router.push('/edit')} /> : null}
+          </View>
+        }
       />
       <ScrollView contentContainerStyle={{ padding: S.l, paddingBottom: insets.bottom + S.xxl, gap: S.m }}>
         {list.length ? (
