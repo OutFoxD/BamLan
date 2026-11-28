@@ -7,12 +7,29 @@
 export interface ByteStream {
   write(data: Uint8Array): void;
   destroy(): void;
+  /** Data that arrives before the first onData is kept and handed over then. */
   onData(cb: (chunk: Uint8Array) => void): void;
   onClose(cb: (err?: Error) => void): void;
+  /** Resolves once this chunk has gone out (for uploads with backpressure). */
+  writeAsync?(data: Uint8Array): Promise<void>;
+  /** Closes after everything written has gone out. */
+  end?(): Promise<void>;
+}
+
+export interface TlsOptions {
+  /**
+   * Key the TLS session to this port (and host) instead of the connection's
+   * own, so a second connection resumes the first one's session. FTPS data
+   * connections need this.
+   */
+  sessionPort?: number;
+  sessionHost?: string;
+  /** Stay on TLS 1.2. */
+  maxTls12?: boolean;
 }
 
 /** Opens a TLS connection that accepts the printer's self-signed certificate. */
-export type TlsOpener = (host: string, port: number, timeoutMs: number) => Promise<ByteStream>;
+export type TlsOpener = (host: string, port: number, timeoutMs: number, opts?: TlsOptions) => Promise<ByteStream>;
 
 export function utf8Encode(str: string): Uint8Array {
   const out: number[] = [];

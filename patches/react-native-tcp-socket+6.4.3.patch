@@ -1,0 +1,89 @@
+diff --git a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java
+index 1e0622f..422c54d 100644
+--- a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java
++++ b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java
+@@ -57,10 +57,17 @@ final class SSLCertificateHelper {
+      *
+      * @return An SSLSocketFactory which trusts all CAs when provided to network clients
+      */
+-    static SSLSocketFactory createBlindSocketFactory() throws GeneralSecurityException {
+-        SSLContext ctx = SSLContext.getInstance("TLS");
+-        ctx.init(null, new TrustManager[]{new BlindTrustManager()}, null);
+-        return ctx.getSocketFactory();
++    private static SSLSocketFactory blindFactory;
++
++    static synchronized SSLSocketFactory createBlindSocketFactory() throws GeneralSecurityException {
++        // BamLan: one shared context, so its client session cache lets a new connection
++        // resume an earlier session (FTPS servers can require that on data connections).
++        if (blindFactory == null) {
++            SSLContext ctx = SSLContext.getInstance("TLS");
++            ctx.init(null, new TrustManager[]{new BlindTrustManager()}, null);
++            blindFactory = ctx.getSocketFactory();
++        }
++        return blindFactory;
+     }
+ 
+     static SSLServerSocketFactory createServerSocketFactory(Context context, @NonNull final String keyStoreResourceUri) throws GeneralSecurityException, IOException {
+diff --git a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
+index 7511570..a30a281 100644
+--- a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
++++ b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
+@@ -41,7 +41,12 @@ class TcpSocketClient extends TcpSocket {
+ 
+     public void connect(Context context, String address, final Integer port, ReadableMap options, Network network, ReadableMap tlsOptions) throws IOException, GeneralSecurityException {
+         if (socket != null) throw new IOException("Already connected");
+-        if (tlsOptions != null) {
++        // BamLan: with "sessionPort", connect plain TCP first and layer TLS on top (below).
++        SSLSocketFactory layered = null;
++        if (tlsOptions != null && tlsOptions.hasKey("sessionPort")) {
++            layered = getSSLSocketFactory(context, tlsOptions);
++            socket = new Socket();
++        } else if (tlsOptions != null) {
+             SSLSocketFactory ssf = getSSLSocketFactory(context, tlsOptions);
+             socket = ssf.createSocket();
+             ((SSLSocket) socket).setUseClientMode(true);
+@@ -67,10 +72,29 @@ class TcpSocketClient extends TcpSocket {
+         socket.bind(new InetSocketAddress(localInetAddress, localPort));
+         final int connectTimeout = options.hasKey("connectTimeout") ? options.getInt("connectTimeout") : 0; 
+         socket.connect(new InetSocketAddress(remoteInetAddress, port), connectTimeout);
+-        if (socket instanceof SSLSocket) ((SSLSocket) socket).startHandshake();
++        if (layered != null) {
++            // Key the TLS session to sessionHost:sessionPort instead of this connection's own
++            // port, so an FTPS data connection resumes the control connection's session.
++            final String sessionHost = tlsOptions.hasKey("sessionHost") ? tlsOptions.getString("sessionHost") : address;
++            SSLSocket ssl = (SSLSocket) layered.createSocket(socket, sessionHost, tlsOptions.getInt("sessionPort"), true);
++            ssl.setUseClientMode(true);
++            limitProtocols(ssl, tlsOptions);
++            ssl.startHandshake();
++            socket = ssl;
++        } else if (socket instanceof SSLSocket) {
++            limitProtocols((SSLSocket) socket, tlsOptions);
++            ((SSLSocket) socket).startHandshake();
++        }
+         startListening();
+     }
+ 
++    /** BamLan: "maxTls12" pins TLS 1.2, where session resumption works with every Bambu printer. */
++    private static void limitProtocols(SSLSocket s, ReadableMap tlsOptions) {
++        if (tlsOptions != null && tlsOptions.hasKey("maxTls12") && tlsOptions.getBoolean("maxTls12")) {
++            s.setEnabledProtocols(new String[]{"TLSv1.2"});
++        }
++    }
++
+     public void startTLS(Context context, ReadableMap tlsOptions) throws IOException, GeneralSecurityException {
+         if (socket instanceof SSLSocket) return;
+         SSLSocketFactory ssf = getSSLSocketFactory(context, tlsOptions);
+diff --git a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketModule.java b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketModule.java
+index 121edb4..209fd85 100644
+--- a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketModule.java
++++ b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketModule.java
+@@ -43,7 +43,8 @@ import java.util.concurrent.TimeUnit;
+ 
+ public class TcpSocketModule extends ReactContextBaseJavaModule {
+     public static final String TAG = "TcpSockets";
+-    private static final int N_THREADS = 2;
++    // BamLan: 4, so a data connection waiting for its TLS handshake can't stall other sockets.
++    private static final int N_THREADS = 4;
+     private final ReactApplicationContext mReactContext;
+     private final ConcurrentHashMap<Integer, TcpSocket> socketMap = new ConcurrentHashMap<>();
+     private final ConcurrentHashMap<Integer, ReadableMap> pendingTLS = new ConcurrentHashMap<>();

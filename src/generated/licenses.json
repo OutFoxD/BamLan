@@ -151,6 +151,12 @@
    "copyright": "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
   },
   {
+   "name": "expo-file-system",
+   "version": "58.0.15",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
+  },
+  {
    "name": "expo-font",
    "version": "58.0.12",
    "license": "MIT",
@@ -213,6 +219,12 @@
   {
    "name": "expo-secure-store",
    "version": "58.0.3",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
+  },
+  {
+   "name": "expo-sharing",
+   "version": "58.0.24",
    "license": "MIT",
    "copyright": "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
   },
