@@ -1,40 +1,97 @@
 export type PrinterModel =
-  | 'X1C'
-  | 'X1'
-  | 'X1E'
-  | 'P1S'
-  | 'P1P'
-  | 'P2S'
-  | 'A1'
-  | 'A1MINI'
-  | 'H2D'
-  | 'H2S'
-  | 'H2C'
-  | 'OTHER';
+  'X1C' | 'X1' | 'X1E' | 'P1S' | 'P1P' | 'P2S' | 'A1' | 'A1MINI' | 'H2D' | 'H2S' | 'H2C' | 'OTHER';
 
 export type CameraKind = 'rtsp' | 'jpeg' | 'none';
+export type FanName = 'part' | 'aux' | 'chamber';
 
+/**
+ * What each model has. Sources: ha-bambulab's feature table (fans, chamber
+ * sensor, chamber heater, camera type) and Bambu Lab's spec sheets (limits).
+ */
 export interface ModelInfo {
   id: PrinterModel;
   label: string;
   camera: CameraKind;
-  hasChamberTemp: boolean;
-  hasChamberLight: boolean;
+  /** Fans the app can control. A1 series and P1P only have the part fan. */
+  fans: FanName[];
+  /** Add-on fans: shown only once the printer reports them running. */
+  optionalFans?: FanName[];
+  /** Reports a chamber temperature. */
+  chamberTemp: boolean;
+  /** Max chamber heater temperature, 0 = no heater. */
+  chamberHeaterMax: number;
+  bedMax: number;
+  nozzleMax: number;
+  /** Has a closed chamber worth warming up. */
+  enclosed: boolean;
+  /** Bed moves in Y and the gantry in Z (A1 series): Z+ moves the nozzle up. */
+  bedSlinger: boolean;
 }
 
+const ALL_FANS: FanName[] = ['part', 'aux', 'chamber'];
+
+const m = (id: PrinterModel, label: string, camera: CameraKind, o: Partial<ModelInfo>): ModelInfo => ({
+  id,
+  label,
+  camera,
+  fans: ALL_FANS,
+  chamberTemp: true,
+  chamberHeaterMax: 0,
+  bedMax: 110,
+  nozzleMax: 300,
+  enclosed: true,
+  bedSlinger: false,
+  ...o,
+});
+
 export const MODELS: ModelInfo[] = [
-  { id: 'X1C', label: 'X1 Carbon', camera: 'rtsp', hasChamberTemp: true, hasChamberLight: true },
-  { id: 'X1', label: 'X1', camera: 'rtsp', hasChamberTemp: true, hasChamberLight: true },
-  { id: 'X1E', label: 'X1E', camera: 'rtsp', hasChamberTemp: true, hasChamberLight: true },
-  { id: 'P1S', label: 'P1S', camera: 'jpeg', hasChamberTemp: false, hasChamberLight: true },
-  { id: 'P1P', label: 'P1P', camera: 'jpeg', hasChamberTemp: false, hasChamberLight: true },
-  { id: 'P2S', label: 'P2S', camera: 'rtsp', hasChamberTemp: true, hasChamberLight: true },
-  { id: 'A1', label: 'A1', camera: 'jpeg', hasChamberTemp: false, hasChamberLight: true },
-  { id: 'A1MINI', label: 'A1 mini', camera: 'jpeg', hasChamberTemp: false, hasChamberLight: true },
-  { id: 'H2D', label: 'H2D', camera: 'rtsp', hasChamberTemp: true, hasChamberLight: true },
-  { id: 'H2S', label: 'H2S', camera: 'rtsp', hasChamberTemp: true, hasChamberLight: true },
-  { id: 'H2C', label: 'H2C', camera: 'rtsp', hasChamberTemp: true, hasChamberLight: true },
-  { id: 'OTHER', label: 'Other', camera: 'rtsp', hasChamberTemp: true, hasChamberLight: true },
+  m('X1C', 'X1 Carbon', 'rtsp', {}),
+  m('X1', 'X1', 'rtsp', {}),
+  m('X1E', 'X1E', 'rtsp', {
+    chamberHeaterMax: 60,
+    bedMax: 120,
+    nozzleMax: 320,
+  }),
+  m('P1S', 'P1S', 'jpeg', { chamberTemp: false, bedMax: 100 }),
+  m('P1P', 'P1P', 'jpeg', {
+    fans: ['part'],
+    optionalFans: ['aux', 'chamber'],
+    chamberTemp: false,
+    bedMax: 100,
+    enclosed: false,
+  }),
+  m('P2S', 'P2S', 'rtsp', {}),
+  m('A1', 'A1', 'jpeg', {
+    fans: ['part'],
+    chamberTemp: false,
+    bedMax: 100,
+    enclosed: false,
+    bedSlinger: true,
+  }),
+  m('A1MINI', 'A1 mini', 'jpeg', {
+    fans: ['part'],
+    chamberTemp: false,
+    bedMax: 80,
+    enclosed: false,
+    bedSlinger: true,
+  }),
+  m('H2D', 'H2D', 'rtsp', {
+    chamberHeaterMax: 65,
+    bedMax: 120,
+    nozzleMax: 350,
+  }),
+  m('H2S', 'H2S', 'rtsp', {
+    chamberHeaterMax: 65,
+    bedMax: 120,
+    nozzleMax: 350,
+  }),
+  m('H2C', 'H2C', 'rtsp', {
+    chamberHeaterMax: 65,
+    bedMax: 120,
+    nozzleMax: 350,
+  }),
+  // Unknown model: show everything rather than hide something that exists.
+  m('OTHER', 'Other', 'rtsp', {}),
 ];
 
 export function modelInfo(id: PrinterModel | undefined): ModelInfo {
@@ -103,7 +160,10 @@ const MODEL_CODES: Record<string, { model: PrinterModel; name: string }> = {
   N11: { model: 'OTHER', name: 'P3C' },
 };
 
-export function modelFromCode(code: string): { model: PrinterModel; name: string } {
+export function modelFromCode(code: string): {
+  model: PrinterModel;
+  name: string;
+} {
   const c = code.trim();
   if (MODEL_CODES[c]) return MODEL_CODES[c];
   // Older firmware announces e.g. "3DPrinter-X1-Carbon".

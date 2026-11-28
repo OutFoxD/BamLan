@@ -84,7 +84,8 @@ class PrinterStore {
   async addDemo() {
     const existing = this.configs.find((c) => c.demo);
     if (existing) return existing.id;
-    const id = newId();
+    // A fixed id gives the web demo a stable address (/printer/demo) that survives a reload.
+    const id = this.configs.some((c) => c.id === 'demo') ? newId() : 'demo';
     await this.save({
       id,
       name: 'Demo printer',

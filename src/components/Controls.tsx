@@ -1,12 +1,23 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { cmd, extrudeGcode, fanGcode, FanId, HOME_GCODE, jogGcode, SPEED_LEVELS, SpeedLevel } from '@/lib/bambu/commands';
+import {
+  cmd,
+  extrudeGcode,
+  fanGcode,
+  FanId,
+  HOME_GCODE,
+  jogGcode,
+  SPEED_LEVELS,
+  SpeedLevel,
+} from '@/lib/bambu/commands';
 import type { PrinterLink } from '@/lib/bambu/connection';
 import { hold } from '@/lib/bambu/holds';
+import type { ModelInfo } from '@/lib/bambu/models';
 import type { PrinterStatus } from '@/lib/bambu/state';
 import { C, R, S } from '@/theme/tokens';
+import { Section } from './Section';
 import { Btn, Panel, SectionHead, tap, Txt } from './ui';
 
 // ------------------------------------------------------------------ speed
@@ -50,7 +61,12 @@ export function SpeedPicker({
               }}
               style={[styles.segItem, on && { backgroundColor: enabled ? accent : C.line }]}
             >
-              <Txt v="label" color={on && enabled ? C.base : enabled ? C.text : C.faint} numberOfLines={1} adjustsFontSizeToFit>
+              <Txt
+                v="label"
+                color={on && enabled ? C.base : enabled ? C.text : C.faint}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
                 {s.label}
               </Txt>
             </Pressable>
@@ -68,38 +84,49 @@ export function SpeedPicker({
 
 // ------------------------------------------------------------------ fans
 
-const FAN_ROWS: { id: FanId; label: string; key: 'part' | 'aux' | 'chamber' }[] = [
-  { id: 'part', label: 'Part cooling', key: 'part' },
-  { id: 'aux', label: 'Auxiliary', key: 'aux' },
-  { id: 'chamber', label: 'Chamber', key: 'chamber' },
+const FAN_ROWS: { id: FanId; label: string; short: string }[] = [
+  { id: 'part', label: 'Part cooling', short: 'part' },
+  { id: 'aux', label: 'Auxiliary', short: 'aux' },
+  { id: 'chamber', label: 'Exhaust', short: 'exhaust' },
 ];
+
+/** Fans this printer has, plus add-on fans (e.g. an aux fan fitted to a P1P) once they report a speed. */
+export function fansFor(model: ModelInfo, p: PrinterStatus) {
+  return FAN_ROWS.filter((f) => model.fans.includes(f.id) || (model.optionalFans?.includes(f.id) && p.fans[f.id] > 0));
+}
 
 export function Fans({
   link,
   p,
+  model,
   accent,
   onSent,
 }: {
   link: PrinterLink;
   p: PrinterStatus;
+  model: ModelInfo;
   accent: string;
   onSent: (ok: boolean) => void;
 }) {
+  const rows = fansFor(model, p);
+  const on = rows.filter((f) => p.fans[f.id] > 0);
+  const summary = on.length ? on.map((f) => `${f.short} ${p.fans[f.id]}%`).join(', ') : 'All off';
   return (
-    <Panel style={{ gap: S.l }}>
-      <SectionHead title="Fans" />
-      {FAN_ROWS.map((f) => (
+    <Section
+      id="fans"
+      title={rows.length > 1 ? 'Fans' : 'Fan'}
+      summary={summary.charAt(0).toUpperCase() + summary.slice(1)}
+    >
+      {rows.map((f) => (
         <FanBar
           key={f.id}
           label={f.label}
-          value={p.fans[f.key]}
+          value={p.fans[f.id]}
           accent={accent}
-          onChange={(pct) =>
-            onSent(link.send(cmd.gcode(fanGcode(f.id, pct)), hold.fan(f.id, pct)))
-          }
+          onChange={(pct) => onSent(link.send(cmd.gcode(fanGcode(f.id, pct)), hold.fan(f.id, pct)))}
         />
       ))}
-    </Panel>
+    </Section>
   );
 }
 
@@ -124,11 +151,16 @@ function FanBar({
           {value ? `${value}%` : 'Off'}
         </Txt>
       </View>
-      <View style={styles.fanBar} accessibilityRole="adjustable" accessibilityLabel={`${label} fan`} accessibilityValue={{ now: value, min: 0, max: 100 }}>
+      <View
+        style={styles.fanBar}
+        accessibilityRole="adjustable"
+        accessibilityLabel={`${label} fan`}
+        accessibilityValue={{ now: value, min: 0, max: 100 }}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Turn ${label.toLowerCase()} fan off`}
-          hitSlop={{ top: 10, bottom: 10 }}
+          hitSlop={{ top: 8, bottom: 8 }}
           onPress={() => {
             tap();
             onChange(0);
@@ -146,7 +178,7 @@ function FanBar({
               key={i}
               accessibilityRole="button"
               accessibilityLabel={`${label} fan ${pct} percent`}
-              hitSlop={{ top: 10, bottom: 10 }}
+              hitSlop={{ top: 8, bottom: 8 }}
               onPress={() => {
                 tap();
                 onChange(pct);
@@ -164,79 +196,73 @@ function FanBar({
 
 const STEPS = [1, 10];
 
-export function Jog({ link, p, onSent }: { link: PrinterLink; p: PrinterStatus; onSent: (ok: boolean) => void }) {
-  const [open, setOpen] = useState(false);
+export function Jog({
+  link,
+  p,
+  model,
+  onSent,
+}: {
+  link: PrinterLink;
+  p: PrinterStatus;
+  model: ModelInfo;
+  onSent: (ok: boolean) => void;
+}) {
   const [step, setStep] = useState(10);
-  const busy = p.state === 'printing' || p.state === 'preparing' || p.state === 'paused';
   const g = (code: string) => onSent(link.send(cmd.gcode(code)));
   const hot = p.nozzle.temp >= 170;
+  // Enclosed CoreXY printers move the bed on Z (Z− = bed up); bed slingers move the head.
+  const zLabel = model.bedSlinger ? 'Head' : 'Bed';
+  const zUp = model.bedSlinger ? step : -step;
 
   return (
-    <Panel>
-      <Pressable
-        onPress={() => setOpen(!open)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        style={styles.jogHead}
-      >
-        <Txt v="title">Move</Txt>
-        <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={24} color={C.muted} />
-      </Pressable>
-      {open ? (
-        busy ? (
-          <Txt v="body" color={C.muted} style={{ marginTop: S.m }}>
-            Moving the toolhead is disabled while a print is running.
-          </Txt>
-        ) : (
-          <View style={{ gap: S.l, marginTop: S.l }}>
-            <View style={styles.seg}>
-              {STEPS.map((s) => (
-                <Pressable
-                  key={s}
-                  onPress={() => setStep(s)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: step === s }}
-                  style={[styles.segItem, step === s && { backgroundColor: C.text }]}
-                >
-                  <Txt v="label" color={step === s ? C.base : C.text}>
-                    {s} mm
-                  </Txt>
-                </Pressable>
-              ))}
-            </View>
-            <View style={styles.jogRow}>
-              <View style={styles.pad}>
-                <Cell />
-                <Arrow icon="arrow-up" label="Y plus" onPress={() => g(jogGcode('Y', step))} />
-                <Cell />
-                <Arrow icon="arrow-left" label="X minus" onPress={() => g(jogGcode('X', -step))} />
-                <Arrow icon="home" label="Home all axes" onPress={() => g(HOME_GCODE)} />
-                <Arrow icon="arrow-right" label="X plus" onPress={() => g(jogGcode('X', step))} />
-                <Cell />
-                <Arrow icon="arrow-down" label="Y minus" onPress={() => g(jogGcode('Y', -step))} />
-                <Cell />
-              </View>
-              <View style={styles.zCol}>
-                <Txt v="small" color={C.muted} style={{ textAlign: 'center' }}>
-                  Bed
-                </Txt>
-                <Arrow icon="arrow-up-bold" label="Bed up" onPress={() => g(jogGcode('Z', -step))} />
-                <Arrow icon="arrow-down-bold" label="Bed down" onPress={() => g(jogGcode('Z', step))} />
-              </View>
-            </View>
-            <View style={{ flexDirection: 'row', gap: S.m }}>
-              <Btn label="Extrude 10 mm" disabled={!hot} onPress={() => g(extrudeGcode(10))} style={{ flex: 1 }} />
-              <Btn label="Retract 10 mm" disabled={!hot} onPress={() => g(extrudeGcode(-10))} style={{ flex: 1 }} />
-            </View>
-            {!hot ? (
-              <Txt v="small" color={C.muted}>
-                Heat the nozzle to 170° or more to extrude.
+    <Section id="move" title="Move" summary="Jog, home, extrude" initiallyOpen={false}>
+      <View style={{ gap: S.l }}>
+        <View style={styles.seg}>
+          {STEPS.map((s) => (
+            <Pressable
+              key={s}
+              onPress={() => setStep(s)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: step === s }}
+              style={[styles.segItem, step === s && { backgroundColor: C.text }]}
+            >
+              <Txt v="label" color={step === s ? C.base : C.text}>
+                {s} mm
               </Txt>
-            ) : null}
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.jogRow}>
+          <View style={styles.pad}>
+            <Cell />
+            <Arrow icon="arrow-up" label="Y plus" onPress={() => g(jogGcode('Y', step))} />
+            <Cell />
+            <Arrow icon="arrow-left" label="X minus" onPress={() => g(jogGcode('X', -step))} />
+            <Arrow icon="home" label="Home all axes" onPress={() => g(HOME_GCODE)} />
+            <Arrow icon="arrow-right" label="X plus" onPress={() => g(jogGcode('X', step))} />
+            <Cell />
+            <Arrow icon="arrow-down" label="Y minus" onPress={() => g(jogGcode('Y', -step))} />
+            <Cell />
           </View>
-        )
-      ) : null}
-    </Panel>
+          <View style={styles.zCol}>
+            <Txt v="small" color={C.muted} style={{ textAlign: 'center' }}>
+              {zLabel}
+            </Txt>
+            <Arrow icon="arrow-up-bold" label={`${zLabel} up`} onPress={() => g(jogGcode('Z', zUp))} />
+            <Arrow icon="arrow-down-bold" label={`${zLabel} down`} onPress={() => g(jogGcode('Z', -zUp))} />
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', gap: S.m }}>
+          <Btn label="Extrude 10 mm" disabled={!hot} onPress={() => g(extrudeGcode(10))} style={{ flex: 1 }} />
+          <Btn label="Retract 10 mm" disabled={!hot} onPress={() => g(extrudeGcode(-10))} style={{ flex: 1 }} />
+        </View>
+        {!hot ? (
+          <Txt v="small" color={C.muted}>
+            Heat the nozzle to 170° or more to extrude.
+          </Txt>
+        ) : null}
+      </View>
+    </Section>
   );
 }
 
@@ -267,15 +293,43 @@ function Arrow({
 }
 
 const styles = StyleSheet.create({
-  seg: { flexDirection: 'row', backgroundColor: C.raised, borderRadius: R.m, padding: 3, gap: 3 },
-  segItem: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: R.m - 3, paddingHorizontal: 4 },
-  fanHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: S.s },
-  fanBar: { flexDirection: 'row', gap: 4, height: 22 },
+  seg: {
+    flexDirection: 'row',
+    backgroundColor: C.raised,
+    borderRadius: R.m,
+    padding: 3,
+    gap: 3,
+  },
+  segItem: {
+    flex: 1,
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: R.m - 3,
+    paddingHorizontal: 4,
+  },
+  fanHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    marginBottom: S.s,
+  },
+  fanBar: { flexDirection: 'row', gap: 4, height: 30 },
   fanSeg: { flex: 1, borderRadius: 3 },
-  fanOff: { width: 44, borderRadius: 3, backgroundColor: C.raised, alignItems: 'center', justifyContent: 'center' },
-  jogHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  fanOff: {
+    width: 48,
+    borderRadius: 3,
+    backgroundColor: C.raised,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   jogRow: { flexDirection: 'row', gap: S.xl, justifyContent: 'center' },
-  pad: { width: 3 * 56 + 2 * 8, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pad: {
+    width: 3 * 56 + 2 * 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   zCol: { gap: 8, justifyContent: 'flex-end' },
   arrow: {
     width: 56,

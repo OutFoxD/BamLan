@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
@@ -27,7 +27,7 @@ export function CameraFrame({
     <View style={[styles.frame, fullscreen && styles.full]}>
       {children}
       {(loading || message) && (
-        <View style={styles.center} pointerEvents="none">
+        <View style={[styles.center, styles.over]} pointerEvents="none">
           {loading ? <ActivityIndicator color={C.muted} /> : null}
           {message ? (
             <Txt v="small" color={C.muted} style={styles.msg}>
@@ -36,7 +36,7 @@ export function CameraFrame({
           ) : null}
         </View>
       )}
-      <View style={styles.bar}>
+      <View style={[styles.bar, styles.over]}>
         {onExpand ? (
           <Pressable
             accessibilityRole="button"
@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: R.l,
     overflow: 'hidden',
-    backgroundColor: '#121416',
+    backgroundColor: '#131218',
   },
   full: { flex: 1, aspectRatio: undefined, borderRadius: 0 },
   center: {
@@ -89,6 +89,7 @@ const styles = StyleSheet.create({
     padding: S.xl,
   },
   msg: { textAlign: 'center', maxWidth: 300 },
+  over: { zIndex: 10, elevation: 10 },
   bar: {
     position: 'absolute',
     right: S.s,
@@ -97,11 +98,11 @@ const styles = StyleSheet.create({
     gap: S.s,
   },
   round: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(29,32,36,0.72)',
+    backgroundColor: 'rgba(27,26,32,0.72)',
   },
 });

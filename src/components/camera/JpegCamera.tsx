@@ -38,7 +38,9 @@ export function JpegCamera({
   }, [host, accessCode]);
 
   return (
-    <View style={StyleSheet.absoluteFill}>
+    // Not collapsable: if Android flattens this wrapper, the two images' zIndex
+    // competes with the frame's buttons and the newest frame covers them.
+    <View style={[StyleSheet.absoluteFill, { zIndex: 0 }]} collapsable={false}>
       {[0, 1].map((slot) =>
         frames[slot] ? (
           <Image

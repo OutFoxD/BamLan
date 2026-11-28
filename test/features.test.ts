@@ -1,0 +1,125 @@
+/**
+ * Per-model capabilities and the preheat, filament and warm-up commands.
+ *
+ * Run: npm run test:features
+ */
+import assert from 'node:assert/strict';
+
+import {
+  chamberWarmupGcode,
+  cooldownGcode,
+  loadFilament,
+  presetFor,
+  presetsFor,
+  spoolNozzleTemp,
+  unloadFilament,
+} from '../src/lib/bambu/commands';
+import { modelInfo } from '../src/lib/bambu/models';
+import { normalize } from '../src/lib/bambu/state';
+
+const tests: [string, () => Promise<void> | void][] = [];
+const test = (n: string, f: () => Promise<void> | void) => tests.push([n, f]);
+
+test('A1 mini: part fan only, no chamber sensor, 80° bed, bed slinger', () => {
+  const m = modelInfo('A1MINI');
+  assert.deepEqual(m.fans, ['part']);
+  assert.equal(m.chamberTemp, false);
+  assert.equal(m.chamberHeaterMax, 0);
+  assert.equal(m.bedMax, 80);
+  assert.equal(m.enclosed, false);
+  assert.equal(m.bedSlinger, true);
+  assert.equal(m.camera, 'jpeg');
+});
+
+test('X1C: all fans, chamber sensor without heater; X1E and H2D have a chamber heater', () => {
+  const x1c = modelInfo('X1C');
+  assert.deepEqual(x1c.fans, ['part', 'aux', 'chamber']);
+  assert.equal(x1c.chamberTemp, true);
+  assert.equal(x1c.chamberHeaterMax, 0);
+  assert.equal(x1c.bedMax, 110);
+  assert.ok(modelInfo('X1E').chamberHeaterMax > 0);
+  assert.ok(modelInfo('H2D').chamberHeaterMax > 0);
+  assert.equal(modelInfo('P1S').chamberTemp, false);
+  // Unknown printers show everything rather than hiding something they have.
+  assert.deepEqual(modelInfo(undefined).fans, ['part', 'aux', 'chamber']);
+});
+
+test('presets: open printers get no ABS/ASA/PC, and temperatures stay within limits', () => {
+  const open = presetsFor(modelInfo('A1MINI')).map((p) => p.name);
+  assert.deepEqual(open, ['PLA', 'PETG', 'TPU']);
+  const closed = presetsFor(modelInfo('X1C'));
+  assert.ok(closed.some((p) => p.name === 'PC-ABS'));
+  assert.ok(closed.every((p) => p.bed <= 110 && p.nozzle <= 300));
+  const p1s = presetsFor(modelInfo('P1S'));
+  assert.equal(p1s.find((p) => p.name === 'PC')!.bed, 100);
+});
+
+test('spool temperature: own range first, then the material, rounded to 5°', () => {
+  assert.equal(spoolNozzleTemp({ type: 'PETG', nozzleMin: 240, nozzleMax: 270 }), 255);
+  assert.equal(spoolNozzleTemp({ type: 'PLA', nozzleMin: 190, nozzleMax: 231 }), 210);
+  assert.equal(spoolNozzleTemp({ type: 'PETG-CF', nozzleMin: 0, nozzleMax: 0 }), 250);
+  assert.equal(spoolNozzleTemp({ type: 'PA6-CF', nozzleMin: 0, nozzleMax: 0 }), 280);
+  assert.equal(spoolNozzleTemp({ type: 'PA6-CF', nozzleMin: 0, nozzleMax: 0 }, 260), 260);
+  assert.equal(spoolNozzleTemp({ type: '', nozzleMin: 0, nozzleMax: 0 }), 220);
+  assert.equal(presetFor('PC-ABS')?.name, 'PC-ABS');
+  assert.equal(presetFor('PCTG')?.name, 'PETG');
+  assert.equal(presetFor('PAHT-CF')?.name, 'PA');
+  assert.equal(presetFor('PVA'), undefined);
+});
+
+test('load: AMS slot and external spool targets; unload targets 255', () => {
+  const a = loadFilament(1, 2, 250, 31.6) as any;
+  assert.equal(a.print.command, 'ams_change_filament');
+  assert.deepEqual(
+    { ams: a.print.ams_id, slot: a.print.slot_id, target: a.print.target, cur: a.print.curr_temp, tar: a.print.tar_temp },
+    { ams: 1, slot: 2, target: 6, cur: 32, tar: 250 },
+  );
+  const e = loadFilament(255, 0, 220) as any;
+  assert.deepEqual([e.print.ams_id, e.print.slot_id, e.print.target], [255, 0, 254]);
+  const u = unloadFilament(0, 220, 25) as any;
+  assert.deepEqual([u.print.ams_id, u.print.slot_id, u.print.target, u.print.tar_temp], [0, 255, 255, 220]);
+});
+
+test('chamber warm-up: heat and fans first, then home, then raise the bed', () => {
+  const g = chamberWarmupGcode(modelInfo('X1C')).split('\n');
+  assert.deepEqual(g, ['M140 S110', 'M106 P2 S255', 'M106 P3 S0', 'G28', 'G90', 'G1 Z10 F600']);
+  assert.ok(g.indexOf('G28') < g.indexOf('G1 Z10 F600'));
+  // P1S tops out at 100°.
+  assert.equal(chamberWarmupGcode(modelInfo('P1S')).split('\n')[0], 'M140 S100');
+  const off = cooldownGcode(modelInfo('X1C')).split('\n');
+  assert.deepEqual(off, ['M104 S0', 'M140 S0', 'M106 P2 S0']);
+  assert.ok(cooldownGcode(modelInfo('H2D')).includes('M141 S0'));
+});
+
+test('A1 mini report: no AMS lite sensors, external spool kept, spool temp range read', () => {
+  const s = normalize({
+    print: {
+      gcode_state: 'IDLE',
+      chamber_temper: 5,
+      ams: {
+        tray_now: '254',
+        ams: [{ id: '0', temp: '0.0', humidity_raw: '0', tray: [{ id: '0', tray_type: 'PLA', tray_color: 'FFFFFFFF' }] }],
+      },
+      vt_tray: { id: '254', tray_type: 'PETG-CF', tray_color: '2B2B2DFF', nozzle_temp_min: '240', nozzle_temp_max: '270', remain: 0 },
+    },
+  });
+  assert.equal(s.ams[0].temp, null);
+  assert.equal(s.ams[0].humidity, null);
+  assert.equal(s.external?.type, 'PETG-CF');
+  assert.equal(s.external?.active, true);
+  assert.equal(s.external?.remain, null);
+  assert.equal(spoolNozzleTemp(s.external!), 255);
+});
+
+let failed = 0;
+for (const [name, fn] of tests) {
+  try {
+    await fn();
+    console.log('  ✓', name);
+  } catch (e) {
+    failed++;
+    console.log('  ✗', name, '\n    ', (e as Error).stack?.split('\n').slice(0, 4).join('\n     '));
+  }
+}
+console.log(failed ? `\n${failed} failed` : `\nall ${tests.length} passed`);
+process.exit(failed ? 1 : 0);

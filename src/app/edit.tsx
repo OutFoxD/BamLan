@@ -1,6 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, TextInputProps, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  TextInputProps,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FoundPrinters } from '@/components/FoundPrinters';
@@ -17,11 +26,15 @@ import { C, F, R, S, T } from '@/theme/tokens';
 
 const CAMERA_MODES: { id: CameraMode; label: string; help: string }[] = [
   { id: 'auto', label: 'Auto', help: 'Picks the right stream for your model.' },
-  { id: 'custom', label: 'Custom URL', help: 'An rtsp:// or rtsps:// stream with H.264 video, e.g. a go2rtc or mediamtx restream.' },
+  {
+    id: 'custom',
+    label: 'Custom URL',
+    help: 'An rtsp:// or rtsps:// stream with H.264 video, e.g. a go2rtc or mediamtx restream.',
+  },
   { id: 'off', label: 'Off', help: 'No camera. Saves battery and bandwidth.' },
 ];
 
-type TestState = { running: boolean; result: string | null; ok: boolean };
+type TestState = { running: boolean; result: string | null; ok: boolean; tried: boolean };
 
 export default function EditPrinter() {
   const params = useLocalSearchParams<{ id?: string; serial?: string; ip?: string; name?: string; model?: string }>();
@@ -37,7 +50,8 @@ export default function EditPrinter() {
   const [serial, setSerial] = useState(existing?.serial ?? params.serial ?? '');
   const [code, setCode] = useState(existing?.accessCode ?? '');
   const [model, setModel] = useState<PrinterModel | undefined>(
-    existing?.model ?? (MODELS.some((m) => m.id === params.model && m.id !== 'OTHER') ? (params.model as PrinterModel) : undefined),
+    existing?.model ??
+      (MODELS.some((m) => m.id === params.model && m.id !== 'OTHER') ? (params.model as PrinterModel) : undefined),
   );
   const [picked, setPicked] = useState(fromDiscovery);
 
@@ -48,10 +62,12 @@ export default function EditPrinter() {
     if (p.model !== 'OTHER') setModel(p.model);
     setPicked(true);
   };
-  const [camera, setCamera] = useState<CameraMode>(existing?.cameraMode === 'direct' ? 'auto' : existing?.cameraMode ?? 'auto');
+  const [camera, setCamera] = useState<CameraMode>(
+    existing?.cameraMode === 'direct' ? 'auto' : (existing?.cameraMode ?? 'auto'),
+  );
   const [cameraUrl, setCameraUrl] = useState(existing?.cameraUrl ?? '');
   const [showCode, setShowCode] = useState(false);
-  const [test, setTest] = useState<TestState>({ running: false, result: null, ok: false });
+  const [test, setTest] = useState<TestState>({ running: false, result: null, ok: false, tried: false });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const testConn = useRef<PrinterConnection | null>(null);
 
@@ -62,21 +78,24 @@ export default function EditPrinter() {
   const demo = !!existing?.demo;
   const complete = demo || (host.trim() && serial.trim() && code.trim());
 
-  const build = (): PrinterConfig => ({
-    id: existing?.id ?? newId(),
-    name: name.trim() || (effectiveModel ? modelInfo(effectiveModel).label : 'Printer'),
-    host: host.trim(),
-    serial: serial.trim().toUpperCase(),
-    accessCode: code.trim(),
-    model: effectiveModel,
-    cameraMode: camera,
-    cameraUrl: cameraUrl.trim() || undefined,
-    demo: existing?.demo,
-  });
+  const build = (detected?: PrinterModel | null): PrinterConfig => {
+    const m = model ?? detected ?? guessed;
+    return {
+      id: existing?.id ?? newId(),
+      name: name.trim() || (m ? modelInfo(m).label : 'Printer'),
+      host: host.trim(),
+      serial: serial.trim().toUpperCase(),
+      accessCode: code.trim(),
+      model: m,
+      cameraMode: camera,
+      cameraUrl: cameraUrl.trim() || undefined,
+      demo: existing?.demo,
+    };
+  };
 
-  const runTest = () => {
+  const runTest = (then?: (ok: boolean, detected: PrinterModel | null) => void) => {
     testConn.current?.stop();
-    setTest({ running: true, result: null, ok: false });
+    setTest({ running: true, result: null, ok: false, tried: true });
     const conn = new PrinterConnection(build(), openTls);
     testConn.current = conn;
     let finished = false;
@@ -87,14 +106,18 @@ export default function EditPrinter() {
       unsub();
       const detected = conn.getSnapshot().detectedModel;
       conn.stop();
-      setTest({ running: false, ok, result });
+      setTest({ running: false, ok, result, tried: true });
       if (ok && detected && !model) setModel(detected);
+      then?.(ok, detected);
     };
     const timer = setTimeout(() => done(false, 'No answer from the printer within 15 seconds.'), 15000);
     const unsub = conn.subscribe(() => {
       const s = conn.getSnapshot();
       if (s.printer) {
-        done(true, `Connected${s.detectedModel ? ` to your ${modelInfo(s.detectedModel).label}` : ''}. Status is coming in.`);
+        done(
+          true,
+          `Connected${s.detectedModel ? ` to your ${modelInfo(s.detectedModel).label}` : ''}. Status is coming in.`,
+        );
       } else if (s.errorKind === 'nodata') done(false, s.error ?? 'No data');
       else if (s.status === 'offline' && s.error) done(false, s.error);
     });
@@ -106,6 +129,16 @@ export default function EditPrinter() {
     router.back();
   };
 
+  /** New printers: connect first, then open the printer. If that fails, the person can still add it. */
+  const connectAndAdd = () =>
+    runTest(async (ok, detected) => {
+      if (!ok) return;
+      const cfg = build(detected);
+      await printers.save(cfg);
+      router.replace({ pathname: '/printer/[id]', params: { id: cfg.id } });
+    });
+  const isNew = !existing && !demo;
+
   return (
     <View style={styles.screen}>
       <Header title={existing ? existing.name : 'Add printer'} close />
@@ -115,7 +148,12 @@ export default function EditPrinter() {
           keyboardShouldPersistTaps="handled"
         >
           {!existing && !picked ? (
-            <FoundPrinters disco={disco} savedSerials={configs.map((c) => c.serial)} onPick={pick} title="Found on your network" />
+            <FoundPrinters
+              disco={disco}
+              savedSerials={configs.map((c) => c.serial)}
+              onPick={pick}
+              title="Found on your network"
+            />
           ) : null}
           {picked ? (
             <View style={[styles.result, { borderLeftColor: C.plate }]}>
@@ -124,12 +162,19 @@ export default function EditPrinter() {
           ) : null}
 
           <Field label="Name">
-            <Input value={name} onChangeText={setName} placeholder={effectiveModel ? modelInfo(effectiveModel).label : 'Workshop X1C'} />
+            <Input
+              value={name}
+              onChangeText={setName}
+              placeholder={effectiveModel ? modelInfo(effectiveModel).label : 'Workshop X1C'}
+            />
           </Field>
 
           {!demo ? (
             <>
-              <Field label="IP address" help="If the printer gets a new address, BamLan picks it up by itself when it sees the printer on your Wi-Fi.">
+              <Field
+                label="IP address"
+                help="If the printer gets a new address, BamLan picks it up by itself when it sees the printer on your Wi-Fi."
+              >
                 <Input
                   value={host}
                   onChangeText={setHost}
@@ -139,7 +184,10 @@ export default function EditPrinter() {
                   autoCorrect={false}
                 />
               </Field>
-              <Field label="Serial number" help={guessed && !model ? `Looks like an ${modelInfo(guessed).label}.` : undefined}>
+              <Field
+                label="Serial number"
+                help={guessed && !model ? `Looks like an ${modelInfo(guessed).label}.` : undefined}
+              >
                 <Input
                   value={serial}
                   onChangeText={setSerial}
@@ -148,7 +196,10 @@ export default function EditPrinter() {
                   autoCorrect={false}
                 />
               </Field>
-              <Field label="Access code" help="8 characters, shown on the printer under LAN Only. It changes if you toggle LAN mode.">
+              <Field
+                label="Access code"
+                help="8 characters, shown on the printer under LAN Only. It changes if you toggle LAN mode."
+              >
                 <View>
                   <Input
                     value={code}
@@ -172,7 +223,11 @@ export default function EditPrinter() {
 
           <Field label="Model">
             <View style={styles.chips}>
-              <Chip on={!model} label={guessed ? `Auto (${modelInfo(guessed).label})` : 'Auto'} onPress={() => setModel(undefined)} />
+              <Chip
+                on={!model}
+                label={guessed ? `Auto (${modelInfo(guessed).label})` : 'Auto'}
+                onPress={() => setModel(undefined)}
+              />
               {MODELS.filter((m) => m.id !== 'OTHER').map((m) => (
                 <Chip key={m.id} on={model === m.id} label={m.label} onPress={() => setModel(m.id)} />
               ))}
@@ -207,16 +262,39 @@ export default function EditPrinter() {
           ) : null}
 
           <View style={{ gap: S.m }}>
-            <Btn kind="primary" label={existing ? 'Save changes' : 'Add printer'} disabled={!complete} onPress={save} />
-            {!demo ? (
-              <Btn label="Test connection" disabled={!complete} busy={test.running} onPress={runTest} />
-            ) : null}
+            {isNew ? (
+              test.tried && !test.ok && !test.running ? (
+                <>
+                  <Btn kind="primary" label="Try again" disabled={!complete} onPress={connectAndAdd} />
+                  <Btn label="Add anyway" disabled={!complete} onPress={save} />
+                </>
+              ) : (
+                <Btn
+                  kind="primary"
+                  label={test.running ? 'Connecting…' : 'Connect and add'}
+                  disabled={!complete}
+                  busy={test.running}
+                  onPress={connectAndAdd}
+                />
+              )
+            ) : (
+              <>
+                <Btn kind="primary" label="Save changes" disabled={!complete} onPress={save} />
+                {!demo ? (
+                  <Btn label="Test connection" disabled={!complete} busy={test.running} onPress={() => runTest()} />
+                ) : null}
+              </>
+            )}
             {existing ? <Btn kind="ghost" label="Remove printer" onPress={() => setConfirmDelete(true)} /> : null}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <Sheet visible={confirmDelete} onClose={() => setConfirmDelete(false)} title={`Remove ${existing?.name ?? 'printer'}?`}>
+      <Sheet
+        visible={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title={`Remove ${existing?.name ?? 'printer'}?`}
+      >
         <Txt v="body" color={C.muted} style={{ marginBottom: S.xl }}>
           The saved IP, serial and access code are deleted from this phone. The printer itself isn’t changed.
         </Txt>

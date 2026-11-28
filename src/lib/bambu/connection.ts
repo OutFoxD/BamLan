@@ -48,7 +48,7 @@ export interface PrinterLink {
    * Returns false if not connected. A `hold` shows the new value right away and
    * keeps it until the printer reports it (or the hold times out).
    */
-  send(command: Command, hold?: Hold): boolean;
+  send(command: Command, hold?: Hold | Hold[]): boolean;
   refresh(): void;
 }
 
@@ -128,13 +128,16 @@ export class PrinterConnection implements PrinterLink {
     this.set({ status: 'idle' });
   }
 
-  send(command: Command, hold?: Hold): boolean {
+  send(command: Command, hold?: Hold | Hold[]): boolean {
     if (!this.client || this.client.isClosed || this.snap.status !== 'online') return false;
     this.client.publish(this.requestTopic, JSON.stringify(command));
-    if (hold) {
-      this.holds.set(hold.key, { ...hold, until: Date.now() + (hold.ms ?? DEFAULT_HOLD_MS) });
-      this.publishPrinter();
-    }
+    const holds = hold ? (Array.isArray(hold) ? hold : [hold]) : [];
+    for (const h of holds)
+      this.holds.set(h.key, {
+        ...h,
+        until: Date.now() + (h.ms ?? DEFAULT_HOLD_MS),
+      });
+    if (holds.length) this.publishPrinter();
     return true;
   }
 

@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -13,7 +13,15 @@ import { BuildColumn } from './BuildColumn';
 import { Sheet } from './Sheet';
 import { Btn, Panel, Txt } from './ui';
 
-export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: ConnSnapshot; onSent: (ok: boolean) => void }) {
+export function JobPanel({
+  link,
+  snap,
+  onSent,
+}: {
+  link: PrinterLink;
+  snap: ConnSnapshot;
+  onSent: (ok: boolean) => void;
+}) {
   const [confirmStop, setConfirmStop] = useState(false);
   const p = snap.printer;
   const color = jobColor(snap);
@@ -25,18 +33,32 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
   const showTime = active && p.remainingMin > 0;
 
   let headline: string;
-  if (p.state === 'idle') headline = 'Ready to print';
-  else if (p.state === 'finished') headline = 'Print finished';
+  if (p.state === 'finished') headline = 'Print finished';
   else if (p.state === 'failed') headline = 'Print stopped';
   else if (showTime) headline = `${duration(p.remainingMin)} left`;
   else headline = STATE_LABEL[p.state];
 
   const send = (c: ReturnType<typeof cmd.pause>, h?: Hold) => onSent(link.send(c, h));
 
+  // Nothing running: a slim line instead of an empty progress column.
+  if (p.state === 'idle') {
+    return (
+      <Panel style={styles.idle}>
+        <View style={[styles.idleMark, { backgroundColor: color }]} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Txt v="title">Ready to print</Txt>
+          <Txt v="small" color={C.muted}>
+            Start prints from Bambu Studio or the printer’s screen.
+          </Txt>
+        </View>
+      </Panel>
+    );
+  }
+
   return (
     <Panel style={styles.panel}>
       <View style={styles.row}>
-        <BuildColumn progress={p.state === 'idle' ? 0 : p.progress} color={color} live={live} />
+        <BuildColumn progress={p.progress} color={color} live={live} />
         <View style={styles.info}>
           <View style={[styles.state, { backgroundColor: color }]}>
             <Txt v="small" color={inkOn(color)} style={styles.stateText}>
@@ -51,7 +73,7 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
               Done at {clockIn(p.remainingMin)}
             </Txt>
           ) : null}
-          {p.jobName && p.state !== 'idle' ? (
+          {p.jobName ? (
             <Txt v="body" numberOfLines={2} style={{ marginTop: S.s }}>
               {p.jobName}
             </Txt>
@@ -59,7 +81,7 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
         </View>
       </View>
 
-      {p.state !== 'idle' ? (
+      {active ? (
         <View style={styles.stats}>
           <Stat value={`${Math.round(p.progress)}%`} label="done" />
           <Stat value={p.totalLayers ? `${p.layer}/${p.totalLayers}` : '–'} label="layers" />
@@ -69,6 +91,10 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
             <Stat value={tray.name} label="filament" wide />
           ) : null}
         </View>
+      ) : p.state === 'failed' && p.progress > 0 ? (
+        <Txt v="small" color={C.muted} style={{ marginTop: -S.s }}>
+          Stopped at {Math.round(p.progress)}%{p.totalLayers ? `, layer ${p.layer} of ${p.totalLayers}` : ''}
+        </Txt>
       ) : null}
 
       {p.printError ? (
@@ -101,7 +127,7 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
           )}
           <Btn kind="danger" label="Stop" onPress={() => setConfirmStop(true)} style={{ flex: 1 }} />
         </View>
-      ) : link.config.demo && p.state !== 'idle' ? (
+      ) : link.config.demo ? (
         <View style={styles.actions}>
           <Btn label="Run the demo print again" onPress={() => restartDemo(link)} style={{ flex: 1 }} />
         </View>
@@ -119,7 +145,10 @@ export function JobPanel({ link, snap, onSent }: { link: PrinterLink; snap: Conn
             label="Stop print"
             onPress={() => {
               setConfirmStop(false);
-              send(cmd.stop(), { ...hold.state('failed'), confirmed: (s) => !isActive(s.state) });
+              send(cmd.stop(), {
+                ...hold.state('failed'),
+                confirmed: (s) => !isActive(s.state),
+              });
             }}
             style={{ flex: 1 }}
           />
@@ -144,6 +173,8 @@ function Stat({ value, label, wide }: { value: string; label: string; wide?: boo
 
 const styles = StyleSheet.create({
   panel: { gap: S.l },
+  idle: { flexDirection: 'row', alignItems: 'center', gap: S.l },
+  idleMark: { width: 6, alignSelf: 'stretch', borderRadius: 3 },
   row: { flexDirection: 'row', gap: S.xl, alignItems: 'flex-end' },
   info: { flex: 1, gap: S.xs },
   state: {

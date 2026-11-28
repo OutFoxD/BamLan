@@ -17,15 +17,27 @@ let seq = 1;
 const nextSeq = () => String(seq++);
 
 export const cmd = {
-  pushAll: (): Command => ({ pushing: { sequence_id: nextSeq(), command: 'pushall' } }),
-  getVersion: (): Command => ({ info: { sequence_id: nextSeq(), command: 'get_version' } }),
+  pushAll: (): Command => ({
+    pushing: { sequence_id: nextSeq(), command: 'pushall' },
+  }),
+  getVersion: (): Command => ({
+    info: { sequence_id: nextSeq(), command: 'get_version' },
+  }),
 
-  pause: (): Command => ({ print: { sequence_id: nextSeq(), command: 'pause' } }),
-  resume: (): Command => ({ print: { sequence_id: nextSeq(), command: 'resume' } }),
+  pause: (): Command => ({
+    print: { sequence_id: nextSeq(), command: 'pause' },
+  }),
+  resume: (): Command => ({
+    print: { sequence_id: nextSeq(), command: 'resume' },
+  }),
   stop: (): Command => ({ print: { sequence_id: nextSeq(), command: 'stop' } }),
 
   speed: (level: SpeedLevel): Command => ({
-    print: { sequence_id: nextSeq(), command: 'print_speed', param: String(level) },
+    print: {
+      sequence_id: nextSeq(),
+      command: 'print_speed',
+      param: String(level),
+    },
   }),
 
   light: (on: boolean, node: 'chamber_light' | 'chamber_light2' | 'work_light' = 'chamber_light'): Command => ({
@@ -42,7 +54,11 @@ export const cmd = {
   }),
 
   gcode: (lines: string): Command => ({
-    print: { sequence_id: nextSeq(), command: 'gcode_line', param: lines.endsWith('\n') ? lines : lines + '\n' },
+    print: {
+      sequence_id: nextSeq(),
+      command: 'gcode_line',
+      param: lines.endsWith('\n') ? lines : lines + '\n',
+    },
   }),
 };
 
@@ -72,4 +88,134 @@ export const HOME_GCODE = 'G28';
 
 export function extrudeGcode(mm: number): string {
   return `M83 \nG0 E${mm.toFixed(1)} F900`;
+}
+
+// ---------------------------------------------------------------------------
+// Filament
+
+export interface FilamentPreset {
+  name: string;
+  nozzle: number;
+  bed: number;
+  /** Warps or smells without an enclosure; not offered on open printers. */
+  enclosed?: boolean;
+}
+
+/** Common materials with typical temperatures (textured PEI plate). */
+export const PRESETS: FilamentPreset[] = [
+  { name: 'PLA', nozzle: 220, bed: 55 },
+  { name: 'PETG', nozzle: 250, bed: 70 },
+  { name: 'TPU', nozzle: 230, bed: 35 },
+  { name: 'ABS', nozzle: 260, bed: 90, enclosed: true },
+  { name: 'ASA', nozzle: 260, bed: 90, enclosed: true },
+  { name: 'PC', nozzle: 270, bed: 110, enclosed: true },
+  { name: 'PC-ABS', nozzle: 260, bed: 100, enclosed: true },
+  { name: 'PA', nozzle: 280, bed: 100, enclosed: true },
+];
+
+export interface HeatLimits {
+  enclosed: boolean;
+  nozzleMax: number;
+  bedMax: number;
+}
+
+/** Presets that suit this printer, clamped to its heater limits. */
+export function presetsFor(m: HeatLimits): FilamentPreset[] {
+  return PRESETS.filter((p) => m.enclosed || !p.enclosed).map((p) => ({
+    ...p,
+    nozzle: Math.min(p.nozzle, m.nozzleMax),
+    bed: Math.min(p.bed, m.bedMax),
+  }));
+}
+
+/** Nozzle temperature for a spool: middle of its own range, else the material preset. */
+export function spoolNozzleTemp(
+  spool: { type: string; nozzleMin: number; nozzleMax: number },
+  nozzleMax = 300,
+): number {
+  const own = spool.nozzleMin > 0 && spool.nozzleMax >= spool.nozzleMin ? (spool.nozzleMin + spool.nozzleMax) / 2 : 0;
+  const t = own || presetFor(spool.type)?.nozzle || 220;
+  return Math.min(Math.round(t / 5) * 5, nozzleMax);
+}
+
+/** Materials that print like one of the presets. */
+const ALIASES: Record<string, string> = { PAHT: 'PA', PCTG: 'PETG', PET: 'PETG' };
+
+/** Preset matching a spool's material ("PLA-CF" → PLA, "PETG HF" → PETG, "PCTG" → PETG, not PC). */
+export function presetFor(material: string): FilamentPreset | undefined {
+  const t = material.toUpperCase().trim();
+  // A preset name followed by the end or a non-letter: PA6-CF is PA, PCTG isn't PC.
+  const head = (name: string) => t === name || (t.startsWith(name) && !/[A-Z]/.test(t[name.length]));
+  const alias = Object.keys(ALIASES).find(head);
+  const name = alias
+    ? ALIASES[alias]
+    : PRESETS.map((p) => p.name)
+        .filter(head)
+        .sort((a, b) => b.length - a.length)[0];
+  return PRESETS.find((p) => p.name === name);
+}
+
+/**
+ * Load from an AMS slot, or the external spool (amsId 255). The printer heats
+ * to `nozzleTemp`, unloads whatever is in the toolhead and feeds the new one.
+ */
+export function loadFilament(amsId: number, slot: number, nozzleTemp: number, currentTemp = 0): Command {
+  const ext = amsId === 255;
+  return {
+    print: {
+      sequence_id: nextSeq(),
+      command: 'ams_change_filament',
+      ams_id: amsId,
+      slot_id: ext ? 0 : slot,
+      target: ext ? 254 : amsId * 4 + slot,
+      curr_temp: Math.round(currentTemp),
+      tar_temp: Math.round(nozzleTemp),
+    },
+  };
+}
+
+/** Pull the loaded filament out of the toolhead. */
+export function unloadFilament(amsId: number, nozzleTemp: number, currentTemp = 0): Command {
+  return {
+    print: {
+      sequence_id: nextSeq(),
+      command: 'ams_change_filament',
+      ams_id: amsId,
+      slot_id: 255,
+      target: 255,
+      curr_temp: Math.round(currentTemp),
+      tar_temp: Math.round(nozzleTemp),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Warm-up and cool-down
+
+/** How far below the nozzle the bed parks during chamber warm-up (mm). */
+export const WARMUP_Z = 10;
+
+export interface WarmupCaps {
+  fans: string[];
+  bedMax: number;
+}
+
+/**
+ * Chamber warm-up for enclosed printers: hot bed, aux fan full to stir the
+ * air, exhaust fan off, then home and raise the bed close to the top.
+ */
+export function chamberWarmupGcode(caps: WarmupCaps, bed = 110): string {
+  const lines = [heaterGcode('bed', Math.min(bed, caps.bedMax))];
+  if (caps.fans.includes('aux')) lines.push(fanGcode('aux', 100));
+  if (caps.fans.includes('chamber')) lines.push(fanGcode('chamber', 0));
+  lines.push(HOME_GCODE, 'G90', `G1 Z${WARMUP_Z} F600`);
+  return lines.join('\n');
+}
+
+/** Every heater off; the aux fan too, since warm-up turned it on. */
+export function cooldownGcode(caps: WarmupCaps & { chamberHeaterMax: number }): string {
+  const lines = [heaterGcode('nozzle', 0), heaterGcode('bed', 0)];
+  if (caps.chamberHeaterMax > 0) lines.push(heaterGcode('chamber', 0));
+  if (caps.fans.includes('aux')) lines.push(fanGcode('aux', 0));
+  return lines.join('\n');
 }

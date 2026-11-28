@@ -1,3 +1,4 @@
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useEffect, useState } from 'react';
 import { Modal, StatusBar, StyleSheet, View } from 'react-native';
@@ -6,6 +7,7 @@ import type { PrinterConfig } from '@/lib/bambu/connection';
 import { modelInfo, PrinterModel } from '@/lib/bambu/models';
 import { C } from '@/theme/tokens';
 import { CameraFrame } from './CameraFrame';
+import { CameraStrip } from './CameraStrip';
 import { JpegCamera } from './JpegCamera';
 import { H264Camera } from './H264Camera';
 
@@ -28,7 +30,11 @@ export function CameraView({
   const model = modelInfo(config.model ?? detectedModel ?? undefined);
   // Stream state belongs to one particular stream; a new key starts fresh.
   const streamKey = `${config.id}|${config.host}|${config.accessCode}|${config.cameraMode}|${config.cameraUrl}|${active}|${full}`;
-  const [keyed, setKeyed] = useState<StreamState & { key: string }>({ key: '', playing: false, error: null });
+  const [keyed, setKeyed] = useState<StreamState & { key: string }>({
+    key: '',
+    playing: false,
+    error: null,
+  });
   const state: StreamState = keyed.key === streamKey ? keyed : { playing: false, error: null };
   const setState = (s: StreamState) => setKeyed({ ...s, key: streamKey });
 
@@ -40,9 +46,19 @@ export function CameraView({
     };
   }, [full]);
 
+  // Keep the screen on while watching the print.
+  useEffect(() => {
+    if (!state.playing) return;
+    const tag = `camera-${config.id}`;
+    void activateKeepAwakeAsync(tag).catch(() => {});
+    return () => {
+      void Promise.resolve(deactivateKeepAwake(tag)).catch(() => {});
+    };
+  }, [state.playing, config.id]);
+
   let off: string | null = null;
   if (config.demo) off = 'The demo printer has no camera';
-  else if (config.cameraMode === 'off') off = 'Camera is turned off in printer settings';
+  else if (config.cameraMode === 'off') off = 'Camera turned off in printer settings';
   else if (config.cameraMode !== 'custom' && model.camera === 'none') off = 'This printer has no camera';
 
   const custom = config.cameraMode === 'custom';
@@ -64,6 +80,9 @@ export function CameraView({
       : '';
   const message = off ?? (state.error ? state.error.replace(/\.$/, '') + '.' + hint : null);
   const loading = !off && active && !state.playing && !state.error;
+
+  // No picture to show: a slim strip keeps the light switch without a big black box.
+  if (off) return <CameraStrip message={off} light={light} onToggleLight={onToggleLight} />;
 
   const frame = (fullscreen: boolean) => (
     <CameraFrame

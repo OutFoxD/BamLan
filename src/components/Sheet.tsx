@@ -32,7 +32,7 @@ export function Sheet({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(8,10,12,0.55)' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(10,9,14,0.6)' },
   sheet: {
     backgroundColor: C.surface,
     borderTopLeftRadius: R.l + 8,

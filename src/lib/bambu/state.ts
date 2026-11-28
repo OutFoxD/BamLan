@@ -24,6 +24,9 @@ export interface Tray {
   colors: string[];
   remain: number | null; // 0-100, null when unknown (non-RFID spool)
   active: boolean;
+  /** Recommended nozzle range for this filament, from the AMS (0 when unknown). */
+  nozzleMin: number;
+  nozzleMax: number;
 }
 
 export interface AmsUnit {
@@ -231,6 +234,8 @@ function trayFrom(raw: any, amsId: number, activeGlobal: number | null): Tray {
     // External spools have no RFID; they report 0 or -1 → unknown.
     remain: empty || remain < 0 || (amsId === 255 && remain === 0) ? null : Math.min(100, remain),
     active: activeGlobal !== null && activeGlobal === global,
+    nozzleMin: num(raw?.nozzle_temp_min),
+    nozzleMax: num(raw?.nozzle_temp_max),
   };
 }
 
@@ -244,8 +249,14 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
   const ext0 = Array.isArray(device.extruder?.info)
     ? device.extruder.info.find((e: any) => num(e?.id, -1) === 0)
     : undefined;
-  const nozzle = packedTemp(ext0?.temp) ?? { temp: num(p.nozzle_temper), target: num(p.nozzle_target_temper) };
-  const bed = packedTemp(device.bed?.info?.temp) ?? { temp: num(p.bed_temper), target: num(p.bed_target_temper) };
+  const nozzle = packedTemp(ext0?.temp) ?? {
+    temp: num(p.nozzle_temper),
+    target: num(p.nozzle_target_temper),
+  };
+  const bed = packedTemp(device.bed?.info?.temp) ?? {
+    temp: num(p.bed_temper),
+    target: num(p.bed_target_temper),
+  };
   const chamber =
     packedTemp(device.ctc?.info?.temp) ??
     (p.chamber_temper !== undefined ? { temp: num(p.chamber_temper), target: 0 } : null);
@@ -260,8 +271,9 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
     trays.sort((a: Tray, b: Tray) => a.slot - b.slot);
     return {
       id,
-      temp: u?.temp !== undefined ? num(u.temp) : null,
-      humidity: u?.humidity_raw !== undefined ? num(u.humidity_raw) : null,
+      // AMS lite has no sensors and reports 0.
+      temp: u?.temp !== undefined && num(u.temp) > 0 ? num(u.temp) : null,
+      humidity: u?.humidity_raw !== undefined && num(u.humidity_raw) > 0 ? num(u.humidity_raw) : null,
       trays,
     };
   });
@@ -288,7 +300,7 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
   const printError = pe ? `${hex4(pe >>> 16)}_${hex4(pe & 0xffff)}` : null;
 
   const stg = num(p.stg_cur, -1);
-  const stage = state === 'idle' || stg < 0 || stg === 255 ? null : STAGES[stg] ?? null;
+  const stage = state === 'idle' || stg < 0 || stg === 255 ? null : (STAGES[stg] ?? null);
 
   // Firmware from get_version
   let firmware: string | null = null;

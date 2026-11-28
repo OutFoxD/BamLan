@@ -9,12 +9,15 @@ import { CameraView } from '@/components/camera/CameraView';
 import { Fans, Jog, SpeedPicker } from '@/components/Controls';
 import { Header, IconButton } from '@/components/Header';
 import { JobPanel } from '@/components/JobPanel';
+import { Prepare } from '@/components/Prepare';
+import { Section } from '@/components/Section';
 import { Temps } from '@/components/Temps';
 import { Toast, useToast } from '@/components/Toast';
-import { Btn, Dot, Panel, Txt } from '@/components/ui';
+import { Btn, Dot, Txt } from '@/components/ui';
 import { cmd } from '@/lib/bambu/commands';
 import { hold } from '@/lib/bambu/holds';
 import { modelInfo } from '@/lib/bambu/models';
+import { isActive } from '@/lib/bambu/state';
 import { activeTray } from '@/lib/format';
 import { useDiscovery } from '@/store/discovery';
 import { useLink, useSnapshot } from '@/store/printers';
@@ -58,12 +61,19 @@ export default function PrinterScreen() {
   // Controls use the filament colour, not the job-state colour (no red sliders after a stop).
   const accent = accentFor(activeTray(p)?.color);
   const model = modelInfo(cfg.model ?? snap.detectedModel ?? undefined);
+  const busy = !!p && isActive(p.state);
   const onSent = (ok: boolean) => {
     if (!ok) toast.show('Not connected. Command not sent.');
   };
 
   const statusColor = online ? (p ? C.done : C.muted) : snap.status === 'connecting' ? C.muted : C.danger;
-  const statusText = online ? (p ? 'Connected' : 'Waiting for data') : snap.status === 'connecting' ? 'Connecting…' : 'Offline';
+  const statusText = online
+    ? p
+      ? 'Connected'
+      : 'Waiting for data'
+    : snap.status === 'connecting'
+      ? 'Connecting…'
+      : 'Offline';
 
   return (
     <View style={styles.screen}>
@@ -108,9 +118,7 @@ export default function PrinterScreen() {
           active={focused}
           light={p?.light ?? null}
           onToggleLight={
-            p?.light == null
-              ? undefined
-              : () => onSent(link.send(cmd.light(!p.light), hold.light(!p.light)))
+            p?.light == null ? undefined : () => onSent(link.send(cmd.light(!p.light), hold.light(!p.light)))
           }
         />
 
@@ -119,26 +127,42 @@ export default function PrinterScreen() {
         {p ? (
           <>
             <JobPanel link={link} snap={snap} onSent={onSent} />
-            <Temps link={link} p={p} onSent={onSent} />
-            <SpeedPicker link={link} p={p} accent={accent} onSent={onSent} />
-            <Ams p={p} />
-            <Fans link={link} p={p} accent={accent} onSent={onSent} />
-            <Jog link={link} p={p} onSent={onSent} />
-            <Panel style={{ gap: S.s }}>
-              <Info label="IP address" value={cfg.host} />
-              <Info label="Serial" value={cfg.serial} />
-              {p.firmware ? <Info label="Firmware" value={p.firmware} /> : null}
-              {p.nozzleDiameter ? (
-                <Info
-                  label="Nozzle"
-                  value={`${p.nozzleDiameter} mm${p.nozzleType ? `, ${p.nozzleType.replace(/_/g, ' ')}` : ''}`}
-                />
-              ) : null}
-              {p.wifi ? <Info label="Wi-Fi signal" value={p.wifi.replace('dBm', ' dBm')} /> : null}
-            </Panel>
+            <Temps link={link} p={p} model={model} onSent={onSent} />
+            {/* While a job runs: tune it. Otherwise: get ready for the next one. */}
+            {busy ? (
+              <SpeedPicker link={link} p={p} accent={accent} onSent={onSent} />
+            ) : (
+              <Prepare link={link} p={p} model={model} onSent={onSent} notify={toast.show} />
+            )}
+            <Ams link={link} p={p} model={model} busy={busy} onSent={onSent} notify={toast.show} />
+            <Fans link={link} p={p} model={model} accent={accent} onSent={onSent} />
+            {busy ? null : <Jog link={link} p={p} model={model} onSent={onSent} />}
+            <Section
+              id="details"
+              title="Printer details"
+              summary={p.firmware ? `Firmware ${p.firmware}` : cfg.host}
+              initiallyOpen={false}
+            >
+              <View style={{ gap: S.s }}>
+                <Info label="Model" value={model.id === 'OTHER' ? p.productName || 'Unknown' : model.label} />
+                <Info label="IP address" value={cfg.host} />
+                <Info label="Serial" value={cfg.serial} />
+                {p.firmware ? <Info label="Firmware" value={p.firmware} /> : null}
+                {p.nozzleDiameter ? (
+                  <Info
+                    label="Nozzle"
+                    value={`${p.nozzleDiameter} mm${p.nozzleType ? `, ${p.nozzleType.replace(/_/g, ' ')}` : ''}`}
+                  />
+                ) : null}
+                {p.wifi ? <Info label="Wi-Fi signal" value={p.wifi.replace('dBm', ' dBm')} /> : null}
+              </View>
+            </Section>
           </>
         ) : !online && snap.status !== 'connecting' ? (
-          <Btn label="Check printer settings" onPress={() => router.push({ pathname: '/edit', params: { id: cfg.id } })} />
+          <Btn
+            label="Check printer settings"
+            onPress={() => router.push({ pathname: '/edit', params: { id: cfg.id } })}
+          />
         ) : null}
       </ScrollView>
       <Toast msg={toast.msg} />

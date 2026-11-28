@@ -1,21 +1,23 @@
 /**
- * BamLan visual tokens.
- * Graphite like a printer enclosure; the accent is the textured-PEI bronze of
- * the build plate, replaced by the active filament colour while printing.
+ * BamLan visual tokens, taken from a retro "Catch the methane waves" print:
+ * a night sky with a purple cast, cream type, Saturn orange, lightning
+ * yellow, methane-lake teal and violet mountains. The orange accent is
+ * replaced by the active filament colour while printing.
  */
 export const C = {
-  base: '#1D2024', // enclosure graphite
-  surface: '#25292E',
-  raised: '#30353B',
-  line: '#3A4047',
-  text: '#ECE8E1', // natural PLA white
-  muted: '#9BA1A8',
-  faint: '#6B727A',
-  plate: '#C9A25E', // textured PEI bronze
-  paused: '#86B7E8',
-  done: '#93C98F',
-  danger: '#E8695C',
-  onAccent: '#1D2024',
+  base: '#1B1A20', // night behind the planet
+  surface: '#25232E',
+  raised: '#312E3C',
+  line: '#423D50',
+  text: '#F2E7DA', // shirt cream
+  muted: '#ADA5B9',
+  faint: '#757086',
+  plate: '#F07935', // Saturn orange: the default accent
+  heat: '#F4CB45', // lightning yellow: heating and warnings
+  paused: '#A386DB', // violet mountains
+  done: '#3DB7A2', // methane teal
+  danger: '#EF5266',
+  onAccent: '#1B1A20',
 } as const;
 
 export const F = {
@@ -60,7 +62,10 @@ export function accentFor(filament: string | null | undefined): string {
   return luminance(filament) < 0.06 ? C.plate : filament;
 }
 
-/** Text colour to put on top of a given fill. */
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/** Text colour to put on top of a given fill: whichever of cream or night reads better. */
 export function inkOn(fill: string): string {
-  return luminance(fill) > 0.35 ? C.onAccent : C.text;
+  const l = luminance(fill);
+  return contrast(l, luminance(C.onAccent)) >= contrast(l, luminance(C.text)) ? C.onAccent : C.text;
 }

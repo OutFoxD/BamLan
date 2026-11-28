@@ -1,9 +1,9 @@
 """
 BamLan logo generator.
 
-The mark: a dome being printed layer by layer on a bronze build plate.
-Lower layers are done (PLA white), the current layer is half laid down in
-bronze, and the layers still to come are ghosted. The print head is a LAN
+The mark: a dome being printed layer by layer on a teal build plate.
+Lower layers are done (cream), the current layer is half laid down in
+orange, and the layers still to come are ghosted. The print head is a LAN
 (RJ45) plug whose cable comes in from the top: printing over your own network.
 Everything is drawn from simple geometry, so the mark is entirely original.
 
@@ -14,17 +14,20 @@ import math
 import pathlib
 
 OUT = pathlib.Path(__file__).parent
-GRAPHITE = '#1D2024'
-PLA = '#ECE8E1'
-BRONZE = '#C9A25E'
-GHOST = '#3A4047'
+# Palette from the "Catch the methane waves" print (see src/theme/tokens.ts).
+GRAPHITE = '#1B1A20'  # night sky
+PLA = '#F2E7DA'       # cream
+BRONZE = '#F07935'    # Saturn orange: the layer being printed
+PLATE = '#3DB7A2'     # methane teal: the build plate
+CONTACTS = '#F4CB45'  # lightning yellow: the plug's contacts
+GHOST = '#3B3350'     # violet: layers still to come
 
 
 def mark(cx, base_y, scale=1.0, mono=False):
     """SVG elements for the mark. base_y is the top edge of the build plate.
 
     The printed object is a half-ellipse dome cut into 5 thick layers:
-    2 printed (PLA white), 1 being printed (bronze, the plug at its end),
+    2 printed (cream), 1 being printed (orange, the plug at its end),
     2 still to come (ghosted, dropped in the monochrome version).
     """
     s = scale
@@ -33,6 +36,8 @@ def mark(cx, base_y, scale=1.0, mono=False):
     n, current, done_frac = 5, 2, 0.56
     white = '#FFFFFF' if mono else PLA
     bronze = '#FFFFFF' if mono else BRONZE
+    plate = '#FFFFFF' if mono else PLATE
+    pins = '#FFFFFF' if mono else CONTACTS
     els, cur_top, nozzle_x = [], 0.0, 0.0
     for i in range(n):
         y_bot = base_y - lift - i * (t + gap)
@@ -84,10 +89,10 @@ def mark(cx, base_y, scale=1.0, mono=False):
     )
     if not mono:
         for x, y, w, h in contacts:
-            els.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{3 * s:.1f}" fill="{bronze}"/>')
+            els.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{3 * s:.1f}" fill="{pins}"/>')
     # Build plate
     pw, ph = (rx + 62 * s) * 2, 30 * s
-    els.append(f'<rect x="{cx - pw / 2:.1f}" y="{base_y:.1f}" width="{pw:.1f}" height="{ph:.1f}" rx="{ph / 2:.1f}" fill="{bronze}"/>')
+    els.append(f'<rect x="{cx - pw / 2:.1f}" y="{base_y:.1f}" width="{pw:.1f}" height="{ph:.1f}" rx="{ph / 2:.1f}" fill="{plate}"/>')
     return '\n  '.join(els)
 
 

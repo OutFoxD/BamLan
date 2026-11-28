@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -17,7 +17,10 @@ import { printers, useLink, usePrinterConfigs, useSnapshot } from '@/store/print
 import { C, R, S } from '@/theme/tokens';
 
 function addFound(p: FoundPrinter) {
-  router.push({ pathname: '/edit', params: { serial: p.serial, ip: p.ip, name: p.name, model: p.model } });
+  router.push({
+    pathname: '/edit',
+    params: { serial: p.serial, ip: p.ip, name: p.name, model: p.model },
+  });
 }
 
 export default function Home() {
@@ -37,18 +40,32 @@ export default function Home() {
           </View>
         }
       />
-      <ScrollView contentContainerStyle={{ padding: S.l, paddingBottom: insets.bottom + S.xxl, gap: S.m }}>
+      <ScrollView
+        contentContainerStyle={{
+          padding: S.l,
+          paddingBottom: insets.bottom + S.xxl,
+          gap: S.m,
+        }}
+      >
         {list.length ? (
           <>
             {list.map((c) => (
               <PrinterRow key={c.id} config={c} />
             ))}
             <View style={{ marginTop: S.l }}>
-              <FoundPrinters disco={disco} savedSerials={savedSerials} onPick={addFound} title="More printers on your network" />
+              <FoundPrinters
+                disco={disco}
+                savedSerials={savedSerials}
+                onPick={addFound}
+                title="More printers on your network"
+              />
             </View>
           </>
         ) : (
-          <Empty found={<FoundPrinters disco={disco} savedSerials={savedSerials} onPick={addFound} />} anyFound={disco.found.length > 0} />
+          <Empty
+            found={<FoundPrinters disco={disco} savedSerials={savedSerials} onPick={addFound} />}
+            anyFound={disco.found.length > 0}
+          />
         )}
       </ScrollView>
     </View>
@@ -63,8 +80,12 @@ function PrinterRow({ config }: { config: PrinterConfig }) {
   const online = snap.status === 'online' && !!p;
 
   let line: string;
-  if (!online) line = snap.status === 'connecting' ? 'Connecting…' : snap.error ?? 'Offline';
+  if (!online) line = snap.status === 'connecting' ? 'Connecting…' : (snap.error ?? 'Offline');
   else if (isActive(p.state) && p.remainingMin > 0) line = `${STATE_LABEL[p.state]}, ${duration(p.remainingMin)} left`;
+  else if (p.bed.target > 0 && Math.abs(p.bed.temp - p.bed.target) > 2)
+    line = `${STATE_LABEL[p.state]}, bed heating to ${p.bed.target}°`;
+  else if (p.nozzle.target > 0 && Math.abs(p.nozzle.temp - p.nozzle.target) > 2)
+    line = `${STATE_LABEL[p.state]}, nozzle heating to ${p.nozzle.target}°`;
   else line = STATE_LABEL[p.state];
 
   return (
@@ -136,8 +157,8 @@ function Empty({ found, anyFound }: { found: ReactNode; anyFound: boolean }) {
         ))}
       </View>
       <Txt v="small" color={C.muted}>
-        On recent firmware, turn on LAN Only mode and Developer Mode so the printer accepts commands from apps like
-        this one.
+        On recent firmware, turn on LAN Only mode and Developer Mode so the printer accepts commands from apps like this
+        one.
       </Txt>
       <View style={{ gap: S.m, marginTop: S.s }}>
         <Btn kind={anyFound ? 'plain' : 'primary'} label="Add printer by hand" onPress={() => router.push('/edit')} />
@@ -164,7 +185,12 @@ const styles = StyleSheet.create({
     borderRadius: R.l,
     backgroundColor: C.surface,
   },
-  status: { flexDirection: 'row', alignItems: 'center', gap: S.s, marginTop: 2 },
+  status: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.s,
+    marginTop: 2,
+  },
   empty: { gap: S.l, paddingTop: S.xl },
   need: {
     flexDirection: 'row',

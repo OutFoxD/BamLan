@@ -175,6 +175,12 @@
    "copyright": "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
   },
   {
+   "name": "expo-keep-awake",
+   "version": "58.0.4",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
+  },
+  {
    "name": "expo-linking",
    "version": "58.0.17",
    "license": "MIT",

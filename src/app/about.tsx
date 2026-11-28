@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Header } from '@/components/Header';
@@ -35,6 +35,29 @@ export default function About() {
             </Txt>
           </View>
         </View>
+
+        <Panel style={styles.gap}>
+          <Txt v="title">Credits</Txt>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Made by protofox.at. Opens the website"
+            onPress={() => void Linking.openURL('https://protofox.at')}
+            style={({ pressed }) => [styles.credit, pressed && { opacity: 0.6 }]}
+          >
+            <Txt v="small" color={C.muted}>
+              Made by
+            </Txt>
+            <Txt v="label" color={C.plate}>
+              protofox.at
+            </Txt>
+          </Pressable>
+          <View style={styles.credit}>
+            <Txt v="small" color={C.muted}>
+              Designed and coded with
+            </Txt>
+            <Txt v="label">Claude by Anthropic</Txt>
+          </View>
+        </Panel>
 
         <Panel style={styles.gap}>
           <Txt v="title">Independent app</Txt>
@@ -125,4 +148,5 @@ const styles = StyleSheet.create({
   },
   licenseText: { backgroundColor: C.base, borderRadius: R.m, padding: S.m },
   pkg: { paddingVertical: 2 },
+  credit: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', minHeight: 32, gap: S.m },
 });

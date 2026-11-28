@@ -25,7 +25,7 @@ export class DemoLink implements PrinterLink {
       status,
       error: null,
       errorKind: null,
-      printer: status === 'online' ? normalize(this.raw, this.version) : this.snap?.printer ?? null,
+      printer: status === 'online' ? normalize(this.raw, this.version) : (this.snap?.printer ?? null),
       lastUpdate: status === 'online' ? Date.now() : null,
       detectedModel: 'X1C',
     };
@@ -82,23 +82,34 @@ export class DemoLink implements PrinterLink {
       nozzle_temper: Math.round(settle(p.nozzle_temper, p.nozzle_target_temper) * 10) / 10,
       bed_temper: Math.round(settle(p.bed_temper, p.bed_target_temper) * 10) / 10,
     };
+    // A hot bed with the aux fan stirring warms the chamber slowly.
+    const stirred = Number(p.big_fan1_speed) >= 10;
+    const chamberGoal = 24 + Math.max(0, p.bed_temper - 24) * (stirred ? 0.35 : 0.15);
+    next.chamber_temper = Math.round((p.chamber_temper + (chamberGoal - p.chamber_temper) * 0.08) * 10) / 10;
     if (p.gcode_state === 'RUNNING') {
       const pct = Math.min(100, p.mc_percent + 1);
       next.mc_percent = pct;
       next.layer_num = Math.round((pct / 100) * p.total_layer_num);
       next.mc_remaining_time = Math.max(0, Math.round(136 * (1 - pct / 100)));
       if (pct >= 100) {
-        Object.assign(next, { gcode_state: 'FINISH', stg_cur: -1, nozzle_target_temper: 0, bed_target_temper: 0 });
+        Object.assign(next, {
+          gcode_state: 'FINISH',
+          stg_cur: -1,
+          nozzle_target_temper: 0,
+          bed_target_temper: 0,
+        });
       }
     }
     this.patch(next);
   }
 
   // The demo applies every command at once, so holds aren't needed.
-  send(command: Command, _hold?: Hold): boolean {
+  send(command: Command, _hold?: Hold | Hold[]): boolean {
     const c = command as any;
     if (c.system?.command === 'ledctrl') {
-      this.patch({ lights_report: [{ node: 'chamber_light', mode: c.system.led_mode }] });
+      this.patch({
+        lights_report: [{ node: 'chamber_light', mode: c.system.led_mode }],
+      });
     } else if (c.print?.command === 'print_speed') {
       const lvl = Number(c.print.param);
       this.patch({ spd_lvl: lvl, spd_mag: [50, 100, 124, 166][lvl - 1] });
@@ -107,15 +118,28 @@ export class DemoLink implements PrinterLink {
     } else if (c.print?.command === 'resume') {
       this.patch({ gcode_state: 'RUNNING', stg_cur: 0 });
     } else if (c.print?.command === 'stop') {
-      this.patch({ gcode_state: 'FAILED', stg_cur: -1, print_error: 0x0300400c, nozzle_target_temper: 0, bed_target_temper: 0 });
+      this.patch({
+        gcode_state: 'FAILED',
+        stg_cur: -1,
+        print_error: 0x0300400c,
+        nozzle_target_temper: 0,
+        bed_target_temper: 0,
+      });
     } else if (c.print?.command === 'gcode_line') {
       this.applyGcode(String(c.print.param));
+    } else if (c.print?.command === 'ams_change_filament') {
+      const t = Number(c.print.target);
+      this.patch({ ams: { tray_now: String(t === 255 ? 255 : t) } });
     }
     return true;
   }
 
   private applyGcode(src: string) {
-    const fans: Record<string, string> = { P1: 'cooling_fan_speed', P2: 'big_fan1_speed', P3: 'big_fan2_speed' };
+    const fans: Record<string, string> = {
+      P1: 'cooling_fan_speed',
+      P2: 'big_fan1_speed',
+      P3: 'big_fan2_speed',
+    };
     for (const line of src.split('\n')) {
       const [code, ...args] = line.trim().split(/\s+/);
       const arg = (k: string) => args.find((a) => a.startsWith(k))?.slice(k.length);

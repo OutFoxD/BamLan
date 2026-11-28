@@ -7,7 +7,7 @@
     "icon": "./assets/icon.png",
     "scheme": "bamlan",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#0B0D0C",
+    "backgroundColor": "#1B1A20",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.outfoxd.bamlan",
@@ -18,7 +18,7 @@
     "android": {
       "package": "com.outfoxd.bamlan",
       "adaptiveIcon": {
-        "backgroundColor": "#1D2024",
+        "backgroundColor": "#1B1A20",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -47,7 +47,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#1D2024"
+          "backgroundColor": "#1B1A20"
         }
       ],
       [

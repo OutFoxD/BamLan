@@ -112,5 +112,5 @@ export function H264Camera({
 }
 
 const styles = StyleSheet.create({
-  web: { backgroundColor: '#121416' },
+  web: { backgroundColor: '#131218' },
 });

@@ -77,6 +77,6 @@ const styles = StyleSheet.create({
     left: -6,
     height: 3,
     borderRadius: 1.5,
-    backgroundColor: C.plate,
+    backgroundColor: C.done, // the teal plate from the logo
   },
 });

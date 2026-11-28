@@ -11,7 +11,7 @@
 export const DECODER_HTML = `<!doctype html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>
-html,body{margin:0;height:100%;background:#121416;overflow:hidden}
+html,body{margin:0;height:100%;background:#131218;overflow:hidden}
 canvas{width:100%;height:100%;object-fit:contain;display:block}
 </style></head>
 <body><canvas id="c" width="16" height="9"></canvas>
