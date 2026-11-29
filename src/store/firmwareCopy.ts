@@ -191,7 +191,10 @@ async function copyToCard(link: PrinterLink, release: Release, setJob: (j: Job) 
     const model = modelInfo(link.config.model ?? s.detectedModel ?? undefined);
     return sdUpdateBlocker({
       key: firmwareKeyFor(model.id, p?.productName),
-      online: s.status === 'online' && !!p,
+      // A permission prompt or a switch to another app pauses the printer connections for a
+      // moment ('idle', then 'connecting'). Go by the last report then; only a printer that
+      // couldn't be reached ('offline') blocks the copy.
+      online: !!p && s.status !== 'offline',
       state: p?.state ?? null,
       sdcard: p?.sdcard ?? null,
       installed: p?.firmware ?? null,
@@ -216,7 +219,10 @@ async function copyToCard(link: PrinterLink, release: Release, setJob: (j: Job) 
 
     // A print may have started while we downloaded.
     const blocked = stillOk();
-    if (blocked) throw new Error(blocked);
+    if (blocked) {
+      dbg('firmware', `blocked: ${blocked} (connection ${link.getSnapshot().status}, state ${link.getSnapshot().printer?.state ?? 'unknown'})`);
+      throw new Error(blocked);
+    }
     const free = await sd.freeSpace();
     if (free !== null && free < size + SPARE_BYTES)
       throw new Error(
