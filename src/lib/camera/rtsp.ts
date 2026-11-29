@@ -5,6 +5,7 @@
  * Basic or Digest auth, then H.264 RTP depacketizing into Annex-B access units
  * that a decoder can take directly. No native video player involved.
  */
+import { dbg } from '../debug';
 import { ByteStream, concat, fromBase64, indexOfAscii, toBase64, utf8Decode, utf8Encode } from '../net/bytes';
 import { md5Hex } from '../net/md5';
 
@@ -251,6 +252,7 @@ export function startRtsp(url: string, open: StreamOpener, handlers: RtspHandler
   const fail = (msg: string) => {
     if (stopped || failed) return;
     failed = true;
+    dbg('camera', `error: ${msg}`);
     handlers.onError(msg);
     cleanup();
   };
@@ -276,6 +278,7 @@ export function startRtsp(url: string, open: StreamOpener, handlers: RtspHandler
 
   void (async () => {
     try {
+      dbg('camera', `rtsp connect ${u.host}:${u.port}${u.tls ? ' (tls)' : ''}`);
       stream = await open(u.host, u.port, u.tls, 6000);
     } catch {
       fail(`Can't reach the camera at ${u.host}:${u.port}`);
@@ -370,9 +373,14 @@ export function startRtsp(url: string, open: StreamOpener, handlers: RtspHandler
         if (a) lines.push(`Authorization: ${a}`);
         if (session) lines.push(`Session: ${session}`);
         for (const [k, v] of Object.entries(extra)) lines.push(`${k}: ${v}`);
-        const timer = setTimeout(() => reject(new Error('timeout')), 8000);
+        const t0 = Date.now();
+        const timer = setTimeout(() => {
+          dbg('camera', `${method} no answer after 8 s`);
+          reject(new Error('timeout'));
+        }, 8000);
         waiting = (r) => {
           clearTimeout(timer);
+          dbg('camera', `${method} -> ${r.status} (${Date.now() - t0} ms)`);
           resolve(r);
         };
         s.write(utf8Encode(lines.join('\r\n') + '\r\n\r\n'));

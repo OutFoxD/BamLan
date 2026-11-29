@@ -4,6 +4,7 @@
  * gets one connection: opened on first use, reused while busy, closed after a
  * short idle time. The FTPS client already runs one command at a time.
  */
+import { dbg, dbgError } from '../debug';
 import { DataMode, dataModesFor, FtpEntry, FtpError, FtpsClient, FtpsConfig } from '../net/ftps';
 import type { PrinterConfig } from './connection';
 import type { PrinterModel } from './models';
@@ -91,6 +92,7 @@ export class FtpsSdCard implements SdCard {
       this.modes(),
     )
       .then((c) => {
+        dbg('sd', `connected, mode ${c.mode}`);
         this.client = c;
         rememberedMode.set(this.config.id, c.mode);
         return c;
@@ -111,6 +113,7 @@ export class FtpsSdCard implements SdCard {
       } catch (e) {
         // The printer may drop an idle session just as we use it: open a new one, once.
         if (!repeatable || !c.isClosed || isRefusal(e)) throw e;
+        dbg('sd', 'session was dropped, reconnecting once');
         if (this.client === c) this.client = null;
         return await fn(await this.connect());
       }
@@ -132,6 +135,9 @@ const isRefusal = (e: unknown) => e instanceof FtpError && e.code >= 400;
 
 /** Message for an SD card error, in the app's words. */
 export function sdErrorText(e: unknown): string {
+  dbgError('sd', 'error shown to the user', e);
+  if (e instanceof FtpError && e.code === 0 && /can.t reach|ECONNREFUSED|timed? ?out/i.test(e.message))
+    return 'Couldn’t reach the SD card. Is the printer on and the card in?';
   if (e instanceof FtpError) {
     if (e.code === 530) return 'The printer refused the access code.';
     if (e.code === 550) return 'The printer couldn’t find or open that file.';

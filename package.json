@@ -58,7 +58,8 @@
     "postinstall": "patch-package",
     "test:ftps": "tsx test/ftps.test.ts",
     "test:firmware": "tsx test/firmware.test.ts",
-    "test:sdcard": "tsx test/sdcard.test.ts"
+    "test:sdcard": "tsx test/sdcard.test.ts",
+    "test:debug": "tsx test/debug.test.ts"
   },
   "private": true
 }

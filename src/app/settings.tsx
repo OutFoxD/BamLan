@@ -76,6 +76,21 @@ export default function Settings() {
 
         <Pressable
           accessibilityRole="button"
+          onPress={() => router.push('/debug')}
+          style={({ pressed }) => [styles.link, pressed && { backgroundColor: C.raised }]}
+        >
+          <MaterialCommunityIcons name="bug-outline" size={22} color={C.muted} />
+          <View style={{ flex: 1 }}>
+            <Txt v="label">Debug log</Txt>
+            <Txt v="small" color={C.muted}>
+              What the app did and what the printer answered. Access codes and serials are hidden.
+            </Txt>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={22} color={C.faint} />
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
           onPress={() => router.push('/about')}
           style={({ pressed }) => [styles.link, pressed && { backgroundColor: C.raised }]}
         >

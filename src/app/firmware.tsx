@@ -1,3 +1,4 @@
+import { dbg, dbgError } from '@/lib/debug';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -114,7 +115,10 @@ function Firmware({ link }: { link: PrinterLink }) {
     const timer = setTimeout(() => ac.abort(), 15_000);
     fetchReleaseHistory(key, ac.signal)
       .then((wiki) => live && update(t, { wiki }))
-      .catch((e) => live && update(t, { wikiError: ac.signal.aborted ? 'timeout' : String(e?.message ?? e) }))
+      .catch((e) => {
+        dbgError('firmware', `release history for ${key}`, e);
+        return live && update(t, { wikiError: ac.signal.aborted ? 'timeout' : String(e?.message ?? e) });
+      })
       .finally(() => clearTimeout(timer));
     return () => {
       live = false;
@@ -289,6 +293,7 @@ function StatusLine({
           </Txt>
         </View>
         <Btn label="Try again" onPress={onRetry} />
+        <Btn kind="ghost" label="Debug log" onPress={() => router.push('/debug')} />
       </View>
     );
   if (!installed)
@@ -440,9 +445,12 @@ function Action({
     <Panel style={{ gap: S.m }}>
       <Txt v="title">Update from the SD card</Txt>
       {job.step === 'error' ? (
-        <Txt v="body" color={C.danger}>
-          {job.message}
-        </Txt>
+        <>
+          <Txt v="body" color={C.danger}>
+            {job.message}
+          </Txt>
+          <Btn kind="ghost" label="Debug log" onPress={() => router.push('/debug')} />
+        </>
       ) : null}
       <Txt v="body" color={C.muted}>
         BamLan downloads the offline package from Bambu Lab and copies it to the printer’s microSD card, unchanged. You
@@ -467,6 +475,7 @@ function Action({
               Couldn’t read Bambu Lab’s download page{catalogError ? ` (${catalogError})` : ''}.
             </Txt>
             <Btn label="Try again" onPress={onRetryCatalog} />
+            <Btn kind="ghost" label="Debug log" onPress={() => router.push('/debug')} />
             <Btn
               kind="ghost"
               label="Open the download page"
@@ -619,6 +628,7 @@ async function copyToCard(
   };
 
   try {
+    dbg('firmware', `update ${release.version} for ${link.config.model ?? 'unknown model'}: ${name}`);
     setJob({ step: 'download', bytes: 0, total: 0 });
     const onDownload = every(150, (bytes: number, total: number) => setJob({ step: 'download', bytes, total }));
     let local: LocalFile | null = null;
@@ -630,6 +640,7 @@ async function copyToCard(
       local = await downloadFirmware(release.url!, name, onDownload, abort.signal);
       size = local.size;
     }
+    dbg('firmware', `downloaded ${size} bytes`);
     if (abort.signal.aborted) throw cancelled();
 
     // A print may have started while we downloaded.
@@ -641,6 +652,7 @@ async function copyToCard(
         `Not enough room on the SD card: the package needs ${formatBytes(size)}, and ${formatBytes(free)} is free.`,
       );
 
+    dbg('firmware', `copying to the card, ${free === null ? 'free space unknown' : `${free} bytes free`}`);
     setJob({ step: 'copy', bytes: 0, total: size });
     copying = true;
     const reader = local ? openReader(local) : demoReader(size);
@@ -655,11 +667,13 @@ async function copyToCard(
     }
     copying = false;
 
+    dbg('firmware', 'copy finished, checking size on the card');
     setJob({ step: 'check' });
     const onCard = (await sd.list('/')).find((e) => e.name === name && !e.isDir);
     if (!onCard || onCard.size !== size) throw new Error('The copy on the SD card is incomplete. Try again.');
     setJob({ step: 'done', name, demo: sd.demo });
   } catch (e) {
+    dbgError('firmware', 'update failed', e);
     // Don't leave half a package on the card for the printer to trip over.
     if (copying) void sd.delete('/' + name).catch(() => {});
     if (abort.signal.aborted) setJob({ step: 'idle' });

@@ -4,6 +4,7 @@
  * (Web uses tls.web.ts, which has no raw sockets.)
  */
 import TcpSocket from 'react-native-tcp-socket';
+import { dbg, describeError } from '../debug';
 import type { ByteStream, TlsOptions } from './bytes';
 
 type AnySocket = {
@@ -83,6 +84,8 @@ function wrap(sock: AnySocket): ByteStream {
 export function openTls(host: string, port: number, timeoutMs: number, opts: TlsOptions = {}): Promise<ByteStream> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    const t0 = Date.now();
+    dbg('tls', `connect ${host}:${port}${opts.sessionPort ? ` (session key :${opts.sessionPort})` : ''}${opts.maxTls12 ? ' TLS1.2' : ''}`);
     const options = {
       host,
       port,
@@ -96,11 +99,13 @@ export function openTls(host: string, port: number, timeoutMs: number, opts: Tls
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      dbg('tls', `handshake done ${host}:${port} in ${Date.now() - t0} ms`);
       resolve(wrap(sock as unknown as AnySocket));
     });
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      dbg('tls', `timeout ${host}:${port} after ${Date.now() - t0} ms (no TLS handshake)`);
       try {
         sock.destroy();
       } catch {
@@ -112,6 +117,7 @@ export function openTls(host: string, port: number, timeoutMs: number, opts: Tls
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      dbg('tls', `error ${host}:${port} after ${Date.now() - t0} ms: ${describeError(e)}`);
       reject(e);
     });
   });
@@ -121,10 +127,13 @@ export function openTls(host: string, port: number, timeoutMs: number, opts: Tls
 export function openTcp(host: string, port: number, timeoutMs: number): Promise<ByteStream> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    const t0 = Date.now();
+    dbg('tcp', `connect ${host}:${port}`);
     const sock = TcpSocket.createConnection({ host, port, connectTimeout: timeoutMs } as any, () => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      dbg('tcp', `connected ${host}:${port} in ${Date.now() - t0} ms`);
       resolve(wrap(sock as unknown as AnySocket));
     });
     const timer = setTimeout(() => {
@@ -141,6 +150,7 @@ export function openTcp(host: string, port: number, timeoutMs: number): Promise<
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      dbg('tcp', `error ${host}:${port}: ${describeError(e)}`);
       reject(e);
     });
   });

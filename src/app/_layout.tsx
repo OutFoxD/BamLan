@@ -65,6 +65,7 @@ export default function RootLayout() {
           <Stack.Screen name="settings" />
           <Stack.Screen name="firmware" />
           <Stack.Screen name="files" />
+          <Stack.Screen name="debug" />
         </Stack>
       ) : (
         <View style={{ flex: 1, backgroundColor: C.base }} />

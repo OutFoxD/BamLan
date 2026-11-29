@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 
 import { CATALOG_PAGE, FirmwareKey } from '@/lib/bambu/firmware';
+import { dbg } from '@/lib/debug';
 
 export type CatalogResult = { entry: unknown } | { error: string };
 
@@ -25,6 +26,7 @@ export function FirmwareCatalog({ fwKey, onResult }: { fwKey: FirmwareKey; onRes
   const finish = (r: CatalogResult) => {
     if (done.current) return;
     done.current = true;
+    dbg('firmware', 'catalog ' + ('error' in r ? `error: ${r.error}` : 'received'));
     report.current(r);
   };
 
@@ -55,7 +57,13 @@ export function FirmwareCatalog({ fwKey, onResult }: { fwKey: FirmwareKey; onRes
         javaScriptEnabled
         domStorageEnabled
         // A browser check may answer 403 first and then reload the real page; wait for that.
-        onError={() => finish({ error: 'Couldn’t open Bambu Lab’s download page' })}
+        onLoadStart={(e) => dbg('firmware', `catalog page loading: ${e.nativeEvent.url}`)}
+        onLoadEnd={(e) => dbg('firmware', `catalog page loaded: ${e.nativeEvent.url}, title "${e.nativeEvent.title}"`)}
+        onHttpError={(e) => dbg('firmware', `catalog page HTTP ${e.nativeEvent.statusCode}: ${e.nativeEvent.url}`)}
+        onError={(e) => {
+          dbg('firmware', `catalog page error: ${e.nativeEvent.description}`);
+          finish({ error: 'Couldn’t open Bambu Lab’s download page' });
+        }}
         setSupportMultipleWindows={false}
         mediaPlaybackRequiresUserAction
         style={styles.web}

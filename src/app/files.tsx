@@ -166,6 +166,7 @@ function Files({ link, dir }: { link: PrinterLink; dir: string }) {
           ) : load.state === 'error' ? (
             <Empty icon="alert-circle-outline" text={load.message}>
               <Btn label="Try again" onPress={() => void reload()} />
+              <Btn kind="ghost" label="Debug log" onPress={() => router.push('/debug')} />
             </Empty>
           ) : (
             <Empty icon="folder-open-outline" text="This folder is empty." />

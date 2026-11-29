@@ -2,6 +2,7 @@
  * P1 / A1 series camera: TLS on port 6000, an 80-byte auth packet, then a
  * stream of frames — 16-byte header (little-endian payload size) + JPEG.
  */
+import { dbg } from '../debug';
 import { ByteStream, TlsOpener, concat, toBase64, utf8Encode } from '../net/bytes';
 
 export function authPacket(accessCode: string): Uint8Array {
@@ -82,13 +83,17 @@ export function startJpegStream(
         clearTimeout(stall);
         stream = null;
         if (stopped) return;
-        if (!gotFrame) onError('Camera refused the connection');
+        if (!gotFrame) {
+          dbg('camera', 'jpeg: connection refused before the first frame');
+          onError('Camera refused the connection');
+        }
         retry = setTimeout(connect, 3000);
       });
       s.write(authPacket(accessCode));
       resetStall();
     } catch {
       if (stopped) return;
+      dbg('camera', `jpeg: can't reach ${host}`);
       onError(`Can't reach the camera on ${host}`);
       retry = setTimeout(connect, 5000);
     }

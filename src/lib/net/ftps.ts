@@ -14,6 +14,7 @@
  * wait for the data connection: the server only starts its side of the TLS
  * handshake once it has the command.
  */
+import { dbg, describeError } from '../debug';
 import { ByteStream, concat, utf8Decode, utf8Encode } from './bytes';
 
 export type DataMode = 'tls' | 'plain' | 'clear';
@@ -108,6 +109,7 @@ export class FtpsClient {
     this.mode = mode;
     control.onData((chunk) => this.onControlData(chunk));
     control.onClose((err) => {
+      dbg('ftps', `control closed${err ? `: ${describeError(err)}` : ''}`);
       this.closed = true;
       this.deliver(err ?? new FtpError('The printer closed the connection'));
     });
@@ -119,13 +121,18 @@ export class FtpsClient {
    */
   static async open(cfg: FtpsConfig, modes: DataMode[]): Promise<FtpsClient> {
     const attempts: { mode: DataMode; err: Error }[] = [];
+    dbg('ftps', `open ${cfg.host}:${cfg.port ?? 990}, modes ${modes.join(' > ')}`);
     for (const mode of modes) {
       let client: FtpsClient | null = null;
+      const t0 = Date.now();
       try {
+        dbg('ftps', `trying mode ${mode}`);
         client = await FtpsClient.connect(cfg, mode);
         await client.list('/');
+        dbg('ftps', `mode ${mode} works (${Date.now() - t0} ms)`);
         return client;
       } catch (e) {
+        dbg('ftps', `mode ${mode} failed after ${Date.now() - t0} ms: ${describeError(e)}`);
         client?.close();
         // Wrong password or similar: other modes won't help.
         if (e instanceof FtpError && e.code === 530) throw e;
@@ -136,13 +143,15 @@ export class FtpsClient {
     // The first mode is the one the model should use, so its error is the one that matters;
     // the fallbacks' errors (usually "must be encrypted") only hide it. List them all.
     const [first, ...rest] = attempts;
+    const same = rest.every((a) => a.err.message === first.err.message);
     const detail = [first, ...rest].map((a) => `${a.mode}: ${a.err.message}`).join(' | ');
-    throw new FtpError(attempts.length > 1 ? detail : first.err.message, first.err instanceof FtpError ? first.err.code : 0);
+    throw new FtpError(same ? first.err.message : detail, first.err instanceof FtpError ? first.err.code : 0);
   }
 
   static async connect(cfg: FtpsConfig, mode: DataMode): Promise<FtpsClient> {
     const timeout = cfg.timeoutMs ?? 10000;
     const control = await cfg.openControl(cfg.host, cfg.port ?? 990, timeout);
+    dbg('ftps', 'control connection open');
     const c = new FtpsClient(control, cfg, mode);
     try {
       const hello = await c.read();
@@ -274,9 +283,14 @@ export class FtpsClient {
     const m = /(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)/.exec(pasv.text);
     if (!m) throw new FtpError(`Bad PASV reply: ${pasv.text}`);
     const port = Number(m[5]) * 256 + Number(m[6]);
+    dbg('ftps', `${command.split(' ')[0]}: data port ${port} (printer announced ${m.slice(1, 5).join('.')}), mode ${this.mode}`);
+    const tData = Date.now();
     // Use the address we already talk to: printers can announce a different interface.
     const dataP = this.cfg.openData(this.cfg.host, port, this.mode === 'tls', timeout);
-    dataP.catch(() => {});
+    dataP.then(
+      () => dbg('ftps', `data connection up after ${Date.now() - tData} ms`),
+      (e) => dbg('ftps', `data connection failed after ${Date.now() - tData} ms: ${describeError(e)}`),
+    );
     const start = await this.cmd(command);
     if (start.code !== 150 && start.code !== 125) {
       void dataP.then((d) => d.destroy()).catch(() => {});
@@ -290,6 +304,7 @@ export class FtpsClient {
       this.activeData = null;
     }
     const done = await this.read(timeout * 6);
+    dbg('ftps', `< ${done.code} ${done.text} (transfer took ${Date.now() - tData} ms)`);
     if (done.code !== 226 && done.code !== 250) throw new FtpError(done.text, done.code);
   }
 
@@ -299,6 +314,7 @@ export class FtpsClient {
     return new Promise<void>((resolve, reject) => {
       let timer = setTimeout(stall, idle);
       function stall() {
+        dbg('ftps', `transfer stalled: no data for ${idle} ms`);
         reject(new FtpError('The transfer stalled'));
         data.destroy();
       }
@@ -356,8 +372,11 @@ export class FtpsClient {
 
   private async cmd(line: string): Promise<Reply> {
     if (this.closed) throw new FtpError('Not connected');
+    dbg('ftps', `> ${line}`);
     this.control.write(utf8Encode(line + '\r\n'));
-    return this.read();
+    const r = await this.read();
+    dbg('ftps', `< ${r.code} ${r.text.replace(/\n/g, ' / ')}`);
+    return r;
   }
 
   private read(timeoutMs = this.cfg.timeoutMs ?? 10000): Promise<Reply> {
@@ -367,6 +386,7 @@ export class FtpsClient {
       const timer = setTimeout(() => {
         const i = this.waiters.indexOf(done);
         if (i >= 0) this.waiters.splice(i, 1);
+        dbg('ftps', `no reply within ${timeoutMs} ms, closing`);
         reject(new FtpError('The printer stopped answering'));
         this.close();
       }, timeoutMs);

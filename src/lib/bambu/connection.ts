@@ -2,6 +2,7 @@
  * One live MQTT connection to one printer, with auto-reconnect.
  * Exposes an immutable snapshot for useSyncExternalStore.
  */
+import { addSecret, dbg, describeError } from '../debug';
 import { TlsOpener, utf8Decode } from '../net/bytes';
 import { MqttClient, MqttError } from '../net/mqtt';
 import { Command, cmd } from './commands';
@@ -83,6 +84,8 @@ export class PrinterConnection implements PrinterLink {
   constructor(config: PrinterConfig, openTls: TlsOpener) {
     this.config = config;
     this.openTls = openTls;
+    addSecret(config.accessCode);
+    addSecret(config.serial, 4);
   }
 
   getSnapshot = () => this.snap;
@@ -182,13 +185,15 @@ export class PrinterConnection implements PrinterLink {
     if (!this.running) return;
     const gen = ++this.generation;
     const { host, serial, accessCode } = this.config;
+    dbg('mqtt', `${this.config.name}: connecting to ${host.trim()}:8883 (attempt ${this.attempt + 1}, model ${this.config.model ?? 'auto'})`);
     this.set({ status: 'connecting' });
 
     let stream;
     try {
       stream = await this.openTls(host.trim(), 8883, 6000);
-    } catch {
+    } catch (e) {
       if (gen !== this.generation) return;
+      dbg('mqtt', `${this.config.name}: TLS to the printer failed: ${describeError(e)}`);
       this.fail('unreachable', `Can't reach ${host}. Same Wi-Fi? LAN mode on?`);
       return;
     }
@@ -215,6 +220,7 @@ export class PrinterConnection implements PrinterLink {
       if (gen !== this.generation) return;
       client.end();
       const err = e as MqttError;
+      dbg('mqtt', `${this.config.name}: MQTT login failed: ${describeError(e)}`);
       if (err.code === 'auth') this.fail('auth', 'Access code was rejected. Check it on the printer screen.');
       else if (err.code === 'timeout') this.fail('timeout', 'Printer did not answer. Is LAN mode enabled?');
       else this.fail('other', err.message || 'Connection failed');
@@ -229,10 +235,12 @@ export class PrinterConnection implements PrinterLink {
       if (gen !== this.generation) return;
       clearTimeout(this.noDataTimer);
       this.client = null;
+      dbg('mqtt', `${this.config.name}: connection lost${err ? `: ${describeError(err)}` : ''}`);
       this.fail(err?.code === 'timeout' ? 'timeout' : 'other', 'Connection lost. Reconnecting…');
     });
 
     this.attempt = 0;
+    dbg('mqtt', `${this.config.name}: online`);
     this.set({ status: 'online', error: null, errorKind: null });
     client.publish(this.requestTopic, JSON.stringify(cmd.pushAll()));
     client.publish(this.requestTopic, JSON.stringify(cmd.getVersion()));
@@ -240,6 +248,7 @@ export class PrinterConnection implements PrinterLink {
     clearTimeout(this.noDataTimer);
     this.noDataTimer = setTimeout(() => {
       if (gen === this.generation && this.snap.lastUpdate === null) {
+        dbg('mqtt', `${this.config.name}: connected, but no report after 10 s (wrong serial?)`);
         this.set({
           errorKind: 'nodata',
           error: `Connected, but no data for serial ${serial}. Double-check the serial number.`,
@@ -259,6 +268,7 @@ export class PrinterConnection implements PrinterLink {
       this.version = msg;
       const product = msg.info.module?.find?.((m: any) => m?.name === 'ota')?.product_name;
       const detected = modelFromProductName(product) ?? null;
+      dbg('mqtt', `${this.config.name}: get_version product "${product}" -> model ${detected ?? 'unknown'}`);
       if (this.reported) this.reported = normalize(this.raw, this.version);
       this.publishPrinter({ detectedModel: detected });
       return;
