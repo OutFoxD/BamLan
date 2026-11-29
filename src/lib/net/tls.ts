@@ -85,7 +85,7 @@ export function openTls(host: string, port: number, timeoutMs: number, opts: Tls
   return new Promise((resolve, reject) => {
     let settled = false;
     const t0 = Date.now();
-    dbg('tls', `connect ${host}:${port}${opts.sessionPort ? ` (session key :${opts.sessionPort})` : ''}${opts.maxTls12 ? ' TLS1.2' : ''}`);
+    dbg('tls', `connect ${host}:${port}${opts.sessionPort ? ` (session key :${opts.sessionPort})` : ''}${opts.maxTls12 ? ' TLS1.2' : ''}${opts.expectResume ? ' expecting session reuse' : ''}`);
     const options = {
       host,
       port,
@@ -94,6 +94,7 @@ export function openTls(host: string, port: number, timeoutMs: number, opts: Tls
       // Read by our patch of react-native-tcp-socket (patches/), see TlsOptions.
       ...(opts.sessionPort ? { sessionPort: opts.sessionPort, sessionHost: opts.sessionHost ?? host } : {}),
       ...(opts.maxTls12 ? { maxTls12: true } : {}),
+      ...(opts.expectResume ? { expectResume: true } : {}),
     } as any;
     const sock = TcpSocket.connectTLS(options, () => {
       if (settled) return;
@@ -161,5 +162,5 @@ export const ftpsOpeners = {
   openControl: (host: string, port: number, timeoutMs: number) =>
     openTls(host, port, timeoutMs, { sessionPort: port, maxTls12: true }),
   openData: (host: string, port: number, tls: boolean, timeoutMs: number) =>
-    tls ? openTls(host, port, timeoutMs, { sessionPort: 990, sessionHost: host, maxTls12: true }) : openTcp(host, port, timeoutMs),
+    tls ? openTls(host, port, timeoutMs, { sessionPort: 990, sessionHost: host, maxTls12: true, expectResume: true }) : openTcp(host, port, timeoutMs),
 };

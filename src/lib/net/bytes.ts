@@ -26,6 +26,8 @@ export interface TlsOptions {
   sessionHost?: string;
   /** Stay on TLS 1.2. */
   maxTls12?: boolean;
+  /** Fail with a clear message if the connection did not resume the earlier session with the same key. */
+  expectResume?: boolean;
 }
 
 /** Opens a TLS connection that accepts the printer's self-signed certificate. */

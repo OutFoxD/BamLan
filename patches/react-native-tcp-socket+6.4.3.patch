@@ -1,3 +1,82 @@
+diff --git a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/FixedPortSocket.java b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/FixedPortSocket.java
+new file mode 100644
+index 0000000..0930fd2
+--- /dev/null
++++ b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/FixedPortSocket.java
+@@ -0,0 +1,73 @@
++package com.asterinet.react.tcpsocket;
++
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.net.InetAddress;
++import java.net.Socket;
++import java.net.SocketAddress;
++import java.net.SocketException;
++import java.nio.channels.SocketChannel;
++
++/**
++ * BamLan: wraps a connected socket but reports a fixed remote port.
++ *
++ * Android's TLS layer keys its client session cache by host and by the port of the
++ * socket it wraps. An FTPS data connection has a new port every time, so it never finds
++ * the control connection's session, and printers that require "session reuse" refuse it.
++ * Wrapping the data socket in this class makes both connections look like port 990.
++ */
++final class FixedPortSocket extends Socket {
++    private final Socket inner;
++    private final int port;
++
++    FixedPortSocket(Socket inner, int port) {
++        this.inner = inner;
++        this.port = port;
++    }
++
++    @Override public int getPort() { return port; }
++
++    @Override public void connect(SocketAddress endpoint) throws IOException { inner.connect(endpoint); }
++    @Override public void connect(SocketAddress endpoint, int timeout) throws IOException { inner.connect(endpoint, timeout); }
++    @Override public void bind(SocketAddress bindpoint) throws IOException { inner.bind(bindpoint); }
++    @Override public InetAddress getInetAddress() { return inner.getInetAddress(); }
++    @Override public InetAddress getLocalAddress() { return inner.getLocalAddress(); }
++    @Override public int getLocalPort() { return inner.getLocalPort(); }
++    @Override public SocketAddress getRemoteSocketAddress() { return inner.getRemoteSocketAddress(); }
++    @Override public SocketAddress getLocalSocketAddress() { return inner.getLocalSocketAddress(); }
++    @Override public SocketChannel getChannel() { return inner.getChannel(); }
++    @Override public InputStream getInputStream() throws IOException { return inner.getInputStream(); }
++    @Override public OutputStream getOutputStream() throws IOException { return inner.getOutputStream(); }
++    @Override public void setTcpNoDelay(boolean on) throws SocketException { inner.setTcpNoDelay(on); }
++    @Override public boolean getTcpNoDelay() throws SocketException { return inner.getTcpNoDelay(); }
++    @Override public void setSoLinger(boolean on, int linger) throws SocketException { inner.setSoLinger(on, linger); }
++    @Override public int getSoLinger() throws SocketException { return inner.getSoLinger(); }
++    @Override public void sendUrgentData(int data) throws IOException { inner.sendUrgentData(data); }
++    @Override public void setOOBInline(boolean on) throws SocketException { inner.setOOBInline(on); }
++    @Override public boolean getOOBInline() throws SocketException { return inner.getOOBInline(); }
++    @Override public void setSoTimeout(int timeout) throws SocketException { inner.setSoTimeout(timeout); }
++    @Override public int getSoTimeout() throws SocketException { return inner.getSoTimeout(); }
++    @Override public void setSendBufferSize(int size) throws SocketException { inner.setSendBufferSize(size); }
++    @Override public int getSendBufferSize() throws SocketException { return inner.getSendBufferSize(); }
++    @Override public void setReceiveBufferSize(int size) throws SocketException { inner.setReceiveBufferSize(size); }
++    @Override public int getReceiveBufferSize() throws SocketException { return inner.getReceiveBufferSize(); }
++    @Override public void setKeepAlive(boolean on) throws SocketException { inner.setKeepAlive(on); }
++    @Override public boolean getKeepAlive() throws SocketException { return inner.getKeepAlive(); }
++    @Override public void setTrafficClass(int tc) throws SocketException { inner.setTrafficClass(tc); }
++    @Override public int getTrafficClass() throws SocketException { return inner.getTrafficClass(); }
++    @Override public void setReuseAddress(boolean on) throws SocketException { inner.setReuseAddress(on); }
++    @Override public boolean getReuseAddress() throws SocketException { return inner.getReuseAddress(); }
++    @Override public void close() throws IOException { inner.close(); }
++    @Override public void shutdownInput() throws IOException { inner.shutdownInput(); }
++    @Override public void shutdownOutput() throws IOException { inner.shutdownOutput(); }
++    @Override public boolean isConnected() { return inner.isConnected(); }
++    @Override public boolean isBound() { return inner.isBound(); }
++    @Override public boolean isClosed() { return inner.isClosed(); }
++    @Override public boolean isInputShutdown() { return inner.isInputShutdown(); }
++    @Override public boolean isOutputShutdown() { return inner.isOutputShutdown(); }
++    @Override public void setPerformancePreferences(int connectionTime, int latency, int bandwidth) {
++        inner.setPerformancePreferences(connectionTime, latency, bandwidth);
++    }
++    @Override public String toString() { return inner.toString(); }
++}
 diff --git a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java
 index 1e0622f..422c54d 100644
 --- a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java
@@ -25,10 +104,18 @@ index 1e0622f..422c54d 100644
  
      static SSLServerSocketFactory createServerSocketFactory(Context context, @NonNull final String keyStoreResourceUri) throws GeneralSecurityException, IOException {
 diff --git a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
-index 7511570..a30a281 100644
+index 7511570..dddbe62 100644
 --- a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
 +++ b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
-@@ -41,7 +41,12 @@ class TcpSocketClient extends TcpSocket {
+@@ -16,6 +16,7 @@ import java.util.Arrays;
+ import java.util.concurrent.ExecutorService;
+ import java.util.concurrent.Executors;
+ 
++import javax.net.ssl.SSLSession;
+ import javax.net.ssl.SSLSocket;
+ import javax.net.ssl.SSLSocketFactory;
+ 
+@@ -41,7 +42,12 @@ class TcpSocketClient extends TcpSocket {
  
      public void connect(Context context, String address, final Integer port, ReadableMap options, Network network, ReadableMap tlsOptions) throws IOException, GeneralSecurityException {
          if (socket != null) throw new IOException("Already connected");
@@ -42,7 +129,7 @@ index 7511570..a30a281 100644
              SSLSocketFactory ssf = getSSLSocketFactory(context, tlsOptions);
              socket = ssf.createSocket();
              ((SSLSocket) socket).setUseClientMode(true);
-@@ -67,10 +72,29 @@ class TcpSocketClient extends TcpSocket {
+@@ -67,10 +73,41 @@ class TcpSocketClient extends TcpSocket {
          socket.bind(new InetSocketAddress(localInetAddress, localPort));
          final int connectTimeout = options.hasKey("connectTimeout") ? options.getInt("connectTimeout") : 0; 
          socket.connect(new InetSocketAddress(remoteInetAddress, port), connectTimeout);
@@ -51,10 +138,22 @@ index 7511570..a30a281 100644
 +            // Key the TLS session to sessionHost:sessionPort instead of this connection's own
 +            // port, so an FTPS data connection resumes the control connection's session.
 +            final String sessionHost = tlsOptions.hasKey("sessionHost") ? tlsOptions.getString("sessionHost") : address;
-+            SSLSocket ssl = (SSLSocket) layered.createSocket(socket, sessionHost, tlsOptions.getInt("sessionPort"), true);
++            final int sessionPort = tlsOptions.getInt("sessionPort");
++            final long started = System.currentTimeMillis();
++            // The session cache also keys on the wrapped socket's own port: make it look like sessionPort.
++            SSLSocket ssl = (SSLSocket) layered.createSocket(new FixedPortSocket(socket, sessionPort), sessionHost, sessionPort, true);
 +            ssl.setUseClientMode(true);
 +            limitProtocols(ssl, tlsOptions);
 +            ssl.startHandshake();
++            if (tlsOptions.hasKey("expectResume") && tlsOptions.getBoolean("expectResume")) {
++                // A resumed session keeps its old creation time; a new one was created just now.
++                SSLSession session = ssl.getSession();
++                if (session.getCreationTime() >= started) {
++                    final String info = session.getProtocol() + ", session id " + session.getId().length + " bytes, key " + sessionHost + ":" + sessionPort;
++                    ssl.close();
++                    throw new IOException("TLS session was not resumed (" + info + ")");
++                }
++            }
 +            socket = ssl;
 +        } else if (socket instanceof SSLSocket) {
 +            limitProtocols((SSLSocket) socket, tlsOptions);
