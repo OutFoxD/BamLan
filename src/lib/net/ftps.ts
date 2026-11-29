@@ -118,7 +118,7 @@ export class FtpsClient {
    * listing works. Pass `modes` with the remembered mode first.
    */
   static async open(cfg: FtpsConfig, modes: DataMode[]): Promise<FtpsClient> {
-    let lastErr: unknown = null;
+    const attempts: { mode: DataMode; err: Error }[] = [];
     for (const mode of modes) {
       let client: FtpsClient | null = null;
       try {
@@ -126,13 +126,18 @@ export class FtpsClient {
         await client.list('/');
         return client;
       } catch (e) {
-        lastErr = e;
         client?.close();
         // Wrong password or similar: other modes won't help.
         if (e instanceof FtpError && e.code === 530) throw e;
+        attempts.push({ mode, err: e instanceof Error ? e : new Error(String(e)) });
       }
     }
-    throw lastErr instanceof Error ? lastErr : new FtpError('Could not open the SD card');
+    if (!attempts.length) throw new FtpError('Could not open the SD card');
+    // The first mode is the one the model should use, so its error is the one that matters;
+    // the fallbacks' errors (usually "must be encrypted") only hide it. List them all.
+    const [first, ...rest] = attempts;
+    const detail = [first, ...rest].map((a) => `${a.mode}: ${a.err.message}`).join(' | ');
+    throw new FtpError(attempts.length > 1 ? detail : first.err.message, first.err instanceof FtpError ? first.err.code : 0);
   }
 
   static async connect(cfg: FtpsConfig, mode: DataMode): Promise<FtpsClient> {
