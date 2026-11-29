@@ -78,10 +78,10 @@ index 0000000..0930fd2
 +    @Override public String toString() { return inner.toString(); }
 +}
 diff --git a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java
-index 1e0622f..422c54d 100644
+index 1e0622f..e6e83ca 100644
 --- a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java
 +++ b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/SSLCertificateHelper.java
-@@ -57,10 +57,17 @@ final class SSLCertificateHelper {
+@@ -57,10 +57,40 @@ final class SSLCertificateHelper {
       *
       * @return An SSLSocketFactory which trusts all CAs when provided to network clients
       */
@@ -90,6 +90,29 @@ index 1e0622f..422c54d 100644
 -        ctx.init(null, new TrustManager[]{new BlindTrustManager()}, null);
 -        return ctx.getSocketFactory();
 +    private static SSLSocketFactory blindFactory;
++
++    // BamLan: one SSLContext per FTPS login ("sessionGroup"), shared by its data connections.
++    // Android's TLS layer (Conscrypt) keeps every session for a host:port and always offers the
++    // oldest, while the printer runs each login in a new process that only knows its own new
++    // session. With one shared context, every login after the first fails "session reuse required".
++    private static final java.util.Map<String, SSLSocketFactory> groupFactories =
++            new java.util.LinkedHashMap<String, SSLSocketFactory>(16, 0.75f, true) {
++                @Override
++                protected boolean removeEldestEntry(java.util.Map.Entry<String, SSLSocketFactory> eldest) {
++                    return size() > 8;
++                }
++            };
++
++    static synchronized SSLSocketFactory blindFactoryForGroup(String group, boolean fresh) throws GeneralSecurityException {
++        SSLSocketFactory f = fresh ? null : groupFactories.get(group);
++        if (f == null) {
++            SSLContext ctx = SSLContext.getInstance("TLS");
++            ctx.init(null, new TrustManager[]{new BlindTrustManager()}, null);
++            f = ctx.getSocketFactory();
++            groupFactories.put(group, f);
++        }
++        return f;
++    }
 +
 +    static synchronized SSLSocketFactory createBlindSocketFactory() throws GeneralSecurityException {
 +        // BamLan: one shared context, so its client session cache lets a new connection
@@ -104,7 +127,7 @@ index 1e0622f..422c54d 100644
  
      static SSLServerSocketFactory createServerSocketFactory(Context context, @NonNull final String keyStoreResourceUri) throws GeneralSecurityException, IOException {
 diff --git a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
-index 7511570..dddbe62 100644
+index 7511570..96049d5 100644
 --- a/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
 +++ b/node_modules/react-native-tcp-socket/android/src/main/java/com/asterinet/react/tcpsocket/TcpSocketClient.java
 @@ -16,6 +16,7 @@ import java.util.Arrays;
@@ -115,7 +138,7 @@ index 7511570..dddbe62 100644
  import javax.net.ssl.SSLSocket;
  import javax.net.ssl.SSLSocketFactory;
  
-@@ -41,7 +42,12 @@ class TcpSocketClient extends TcpSocket {
+@@ -41,7 +42,16 @@ class TcpSocketClient extends TcpSocket {
  
      public void connect(Context context, String address, final Integer port, ReadableMap options, Network network, ReadableMap tlsOptions) throws IOException, GeneralSecurityException {
          if (socket != null) throw new IOException("Already connected");
@@ -123,13 +146,17 @@ index 7511570..dddbe62 100644
 +        // BamLan: with "sessionPort", connect plain TCP first and layer TLS on top (below).
 +        SSLSocketFactory layered = null;
 +        if (tlsOptions != null && tlsOptions.hasKey("sessionPort")) {
-+            layered = getSSLSocketFactory(context, tlsOptions);
++            layered = tlsOptions.hasKey("sessionGroup")
++                    ? SSLCertificateHelper.blindFactoryForGroup(
++                            tlsOptions.getString("sessionGroup"),
++                            tlsOptions.hasKey("sessionGroupNew") && tlsOptions.getBoolean("sessionGroupNew"))
++                    : getSSLSocketFactory(context, tlsOptions);
 +            socket = new Socket();
 +        } else if (tlsOptions != null) {
              SSLSocketFactory ssf = getSSLSocketFactory(context, tlsOptions);
              socket = ssf.createSocket();
              ((SSLSocket) socket).setUseClientMode(true);
-@@ -67,10 +73,41 @@ class TcpSocketClient extends TcpSocket {
+@@ -67,10 +77,41 @@ class TcpSocketClient extends TcpSocket {
          socket.bind(new InetSocketAddress(localInetAddress, localPort));
          final int connectTimeout = options.hasKey("connectTimeout") ? options.getInt("connectTimeout") : 0; 
          socket.connect(new InetSocketAddress(remoteInetAddress, port), connectTimeout);

@@ -13,6 +13,7 @@ import { isActive } from '@/lib/bambu/state';
 import { duration, jobColor, STATE_LABEL } from '@/lib/format';
 import type { FoundPrinter } from '@/lib/discovery/ssdp';
 import { useDiscovery } from '@/store/discovery';
+import { copySummary, useCopyJob } from '@/store/firmwareCopy';
 import { printers, useLink, usePrinterConfigs, useSnapshot } from '@/store/printers';
 import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
 
@@ -76,6 +77,7 @@ export default function Home() {
 function PrinterRow({ config }: { config: PrinterConfig }) {
   const link = useLink(config.id);
   const snap = useSnapshot(link);
+  const copyLine = copySummary(useCopyJob(config.id));
   const p = snap.printer;
   const color = jobColor(snap);
   const online = snap.status === 'online' && !!p;
@@ -92,7 +94,7 @@ function PrinterRow({ config }: { config: PrinterConfig }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${config.name}. ${line}`}
+      accessibilityLabel={`${config.name}. ${line}${copyLine ? `. ${copyLine}` : ''}`}
       onPress={() => router.push({ pathname: '/printer/[id]', params: { id: config.id } })}
       onLongPress={() => router.push({ pathname: '/edit', params: { id: config.id } })}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: C.raised }]}
@@ -120,6 +122,14 @@ function PrinterRow({ config }: { config: PrinterConfig }) {
             {line}
           </Txt>
         </View>
+        {copyLine ? (
+          <View style={styles.status}>
+            <MaterialCommunityIcons name="sd" size={14} color={C.muted} />
+            <Txt v="small" color={C.muted} numberOfLines={1} style={{ flex: 1 }}>
+              {copyLine}
+            </Txt>
+          </View>
+        ) : null}
       </View>
       {online && isActive(p.state) ? (
         <Txt v="display" color={color}>

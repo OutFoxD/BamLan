@@ -85,7 +85,7 @@ export function openTls(host: string, port: number, timeoutMs: number, opts: Tls
   return new Promise((resolve, reject) => {
     let settled = false;
     const t0 = Date.now();
-    dbg('tls', `connect ${host}:${port}${opts.sessionPort ? ` (session key :${opts.sessionPort})` : ''}${opts.maxTls12 ? ' TLS1.2' : ''}${opts.expectResume ? ' expecting session reuse' : ''}`);
+    dbg('tls', `connect ${host}:${port}${opts.sessionPort ? ` (session key :${opts.sessionPort})` : ''}${opts.maxTls12 ? ' TLS1.2' : ''}${opts.expectResume ? ' expecting session reuse' : ''}${opts.sessionGroup ? ` [${opts.sessionGroup}${opts.sessionGroupNew ? ', new' : ''}]` : ''}`);
     const options = {
       host,
       port,
@@ -95,6 +95,7 @@ export function openTls(host: string, port: number, timeoutMs: number, opts: Tls
       ...(opts.sessionPort ? { sessionPort: opts.sessionPort, sessionHost: opts.sessionHost ?? host } : {}),
       ...(opts.maxTls12 ? { maxTls12: true } : {}),
       ...(opts.expectResume ? { expectResume: true } : {}),
+      ...(opts.sessionGroup ? { sessionGroup: opts.sessionGroup, sessionGroupNew: !!opts.sessionGroupNew } : {}),
     } as any;
     const sock = TcpSocket.connectTLS(options, () => {
       if (settled) return;
@@ -157,10 +158,31 @@ export function openTcp(host: string, port: number, timeoutMs: number): Promise<
   });
 }
 
-/** FTPS on the printer's SD card: control and data connections share one TLS session. */
+/**
+ * FTPS on the printer's SD card: control and data connections share one TLS session.
+ * Each login gets its own TLS session cache ("group"), shared only with its own data
+ * connections: Android offers the oldest cached session for a host, and the printer only
+ * knows the session of the current login.
+ */
+const ftpsGroups = new WeakMap<ByteStream, { group: string; port: number }>();
+let ftpsGroupSeq = 0;
+
 export const ftpsOpeners = {
-  openControl: (host: string, port: number, timeoutMs: number) =>
-    openTls(host, port, timeoutMs, { sessionPort: port, maxTls12: true }),
-  openData: (host: string, port: number, tls: boolean, timeoutMs: number) =>
-    tls ? openTls(host, port, timeoutMs, { sessionPort: 990, sessionHost: host, maxTls12: true, expectResume: true }) : openTcp(host, port, timeoutMs),
+  openControl: async (host: string, port: number, timeoutMs: number) => {
+    const group = `ftps-${++ftpsGroupSeq}`;
+    const s = await openTls(host, port, timeoutMs, { sessionPort: port, maxTls12: true, sessionGroup: group, sessionGroupNew: true });
+    ftpsGroups.set(s, { group, port });
+    return s;
+  },
+  openData: (host: string, port: number, tls: boolean, timeoutMs: number, control?: ByteStream) => {
+    if (!tls) return openTcp(host, port, timeoutMs);
+    const g = control ? ftpsGroups.get(control) : undefined;
+    return openTls(host, port, timeoutMs, {
+      sessionPort: g?.port ?? 990,
+      sessionHost: host,
+      maxTls12: true,
+      expectResume: true,
+      ...(g ? { sessionGroup: g.group } : {}),
+    });
+  },
 };

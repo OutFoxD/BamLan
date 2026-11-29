@@ -8,6 +8,7 @@
  * Run: npm run test:ftps
  */
 import assert from 'node:assert/strict';
+import { constants } from 'node:crypto';
 import { execFileSync, spawn, ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -137,6 +138,49 @@ function openers(reuse = true): Pick<FtpsConfig, 'openControl' | 'openData'> {
   };
 }
 
+/**
+ * Openers that cache TLS sessions like Android's TLS layer (Conscrypt): every session for
+ * host:port is kept, and the OLDEST is offered. `grouped` gives each login its own cache,
+ * as the app's patch does (sessionGroup). Session tickets are off, so a session can only be
+ * resumed in the server process that made it, as on the X1C (each login is its own process).
+ */
+const NO_TICKETS = {
+  rejectUnauthorized: false,
+  maxVersion: 'TLSv1.2' as const,
+  secureOptions: constants.SSL_OP_NO_TICKET,
+};
+
+function androidLikeOpeners(grouped: boolean): Pick<FtpsConfig, 'openControl' | 'openData'> {
+  const shared: Buffer[] = [];
+  const groups = new WeakMap<ByteStream, Buffer[]>();
+  const connect = (host: string, port: number, cache: Buffer[]) =>
+    new Promise<tls.TLSSocket>((resolve, reject) => {
+      const s = tls.connect({ ...NO_TICKETS, host, port, session: cache[0] }, () => {
+        const sess = s.getSession();
+        if (!s.isSessionReused() && sess) cache.push(sess);
+        resolve(s);
+      });
+      s.once('error', reject);
+    });
+  return {
+    openControl: async (host, port) => {
+      const cache = grouped ? [] : shared;
+      const stream = wrap(await connect(host, port, cache));
+      groups.set(stream, cache);
+      return stream;
+    },
+    openData: (host, port, useTls, timeoutMs, control) =>
+      new Promise((resolve, reject) => {
+        if (!useTls) return reject(new Error('tls only'));
+        const cache = groups.get(control) ?? shared;
+        const s = tls.connect({ ...NO_TICKETS, host, port, session: cache[0] });
+        s.setTimeout(timeoutMs);
+        s.once('error', reject);
+        resolve(wrap(s));
+      }),
+  };
+}
+
 const cfg = (port: number, extra: Partial<FtpsConfig> = {}): FtpsConfig => ({
   host: '127.0.0.1',
   port,
@@ -210,6 +254,25 @@ test('the server really insists on session reuse (fresh TLS data connection fail
   const c = await FtpsClient.connect(cfg(2990, openers(false)), 'tls');
   await assert.rejects(c.list('/'));
   c.close();
+});
+
+test('a second login works: each login has its own TLS session cache (Android, X1C)', async () => {
+  // The bug seen on an X1C: with one shared cache, Android offers the first login's session to
+  // the second login's data connection, but each login runs in a new server process.
+  const shared = androidLikeOpeners(false);
+  const first = await FtpsClient.connect(cfg(2990, shared), 'tls');
+  await first.list('/');
+  await first.quit();
+  const second = await FtpsClient.connect(cfg(2990, shared), 'tls');
+  await assert.rejects(second.list('/'), 'the shared cache reproduces the bug');
+  second.close();
+
+  const grouped = androidLikeOpeners(true);
+  for (let i = 0; i < 3; i++) {
+    const c = await FtpsClient.connect(cfg(2990, grouped), 'tls');
+    assert.ok((await c.list('/')).length > 0, `login ${i + 1}`);
+    await c.quit();
+  }
 });
 
 test('tries modes in order and keeps the one that works', async () => {

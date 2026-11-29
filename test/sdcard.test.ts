@@ -23,7 +23,7 @@ import {
   sortEntries,
 } from '../src/lib/bambu/sdcard';
 import type { ByteStream } from '../src/lib/net/bytes';
-import { FtpError } from '../src/lib/net/ftps';
+import { DataMode, dataModesFor, FtpError } from '../src/lib/net/ftps';
 
 const PASSWORD = 'test1234'; // dummy access code
 
@@ -224,7 +224,7 @@ const config = (password = PASSWORD): PrinterConfig => ({
   host: '127.0.0.1',
   serial: '00M00TEST000000', // dummy serial
   accessCode: password,
-  model: 'A1', // tries plain data first, which the fake speaks
+  model: 'A1', // the fake speaks plain data, whatever PROT says
   cameraMode: 'off',
 });
 
@@ -268,6 +268,28 @@ test('one connection for many operations, closed with QUIT when idle', async () 
   assert.equal(fake.logins, 2, 'a new session after the idle close');
   sd.cancel();
   await fake.close();
+});
+
+test('opening: steps for the screen, one listing, and the mode that worked is remembered', async () => {
+  const fake = await fakePrinter();
+  const saved = new Map<string, DataMode>([['p1', 'plain']]);
+  const memory = { get: (id: string) => saved.get(id), set: (id: string, m: DataMode) => void saved.set(id, m) };
+  const sd = new FtpsSdCard(config(), () => 'X1C', openersFor(fake), 300, memory);
+  const steps: (string | null)[] = [];
+  const stop = sd.subscribeStatus((st) => steps.push(st));
+  const root = await sd.list('/');
+  assert.ok(root.some((e) => e.name === 'timelapse'));
+  assert.equal(fake.commands.filter((c) => c === 'LIST').length, 1, 'the probe listing is reused');
+  assert.equal(saved.get('p1'), 'plain', 'the remembered mode is tried first');
+  assert.deepEqual(steps, [null, 'Connecting to the printer…', 'Logging in…', 'Reading the card…', null]);
+  await sd.list('/');
+  assert.equal(fake.commands.filter((c) => c === 'LIST').length, 2, 'later listings are fresh');
+  stop();
+  sd.cancel();
+  await fake.close();
+  // Modes that fail fast come before ones that fail by going silent.
+  assert.deepEqual(dataModesFor('A1MINI'), ['clear', 'plain', 'tls']);
+  assert.deepEqual(dataModesFor('X1C'), ['tls', 'clear', 'plain']);
 });
 
 test('upload in chunks, then delete', async () => {

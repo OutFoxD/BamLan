@@ -1,8 +1,7 @@
-import { dbg, dbgError } from '@/lib/debug';
+import { dbgError } from '@/lib/debug';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,7 +13,6 @@ import {
   compareVersions,
   downloadPageUrl,
   FirmwareKey,
-  fileNameFromUrl,
   firmwareKeyFor,
   guideUrl,
   historyUrl,
@@ -25,26 +23,13 @@ import {
   updateMedium,
 } from '@/lib/bambu/firmware';
 import { modelInfo } from '@/lib/bambu/models';
-import { sdErrorText } from '@/lib/bambu/sdcard';
-import { downloadFirmware, LocalFile, openReader } from '@/lib/files/local';
 import { formatBytes, longDate } from '@/lib/format';
-import { FtpError } from '@/lib/net/ftps';
-import { cacheKey, DEMO_FIRMWARE_BYTES, demoReleases, fetchReleaseHistory, rememberLatest } from '@/store/firmware';
+import { cacheKey, demoReleases, fetchReleaseHistory, rememberLatest } from '@/store/firmware';
 import { useLink, useSnapshot } from '@/store/printers';
-import { sdCardFor } from '@/store/sdcard';
+import { cancelCopy, isBusy, Job, resetCopy, startCopy, useCopyJob } from '@/store/firmwareCopy';
 import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
 
-const AWAKE_TAG = 'bamlan-firmware';
-/** Room to leave on the card beyond the package itself. */
-const SPARE_BYTES = 16 * 1024 * 1024;
 
-type Job =
-  | { step: 'idle' }
-  | { step: 'download'; bytes: number; total: number }
-  | { step: 'copy'; bytes: number; total: number }
-  | { step: 'check' }
-  | { step: 'done'; name: string; demo: boolean }
-  | { step: 'error'; message: string };
 
 interface Check {
   /** Which check this is (model and attempt); a result for an older one is ignored. */
@@ -94,8 +79,7 @@ function Firmware({ link }: { link: PrinterLink }) {
   // Merges into the check for `t`, starting it fresh if the stored one is older.
   const update = (t: string, patch: Partial<Check>) =>
     setState((c) => ({ ...(c.tag === t ? c : { tag: t, ...NO_CHECK }), ...patch, tag: t }));
-  const [job, setJob] = useState<Job>({ step: 'idle' });
-  const cancelRef = useRef<(() => void) | null>(null);
+  const job = useCopyJob(cfg.id);
 
   // Version check: the wiki by plain fetch, the download page in a hidden WebView (rendered below).
   useEffect(() => {
@@ -149,19 +133,7 @@ function Firmware({ link }: { link: PrinterLink }) {
     if (key && latestVersion) rememberLatest(cacheKey(key, demo), { version: latestVersion, date: latestDate });
   }, [key, demo, latestVersion, latestDate]);
 
-  const busy = job.step === 'download' || job.step === 'copy' || job.step === 'check';
-  useEffect(() => {
-    if (!busy) return;
-    activateKeepAwakeAsync(AWAKE_TAG).catch(() => {});
-    return () => {
-      void Promise.resolve(deactivateKeepAwake(AWAKE_TAG)).catch(() => {});
-    };
-  }, [busy]);
-  // Leaving the screen stops a transfer.
-  useEffect(() => {
-    const cancel = cancelRef;
-    return () => cancel.current?.();
-  }, []);
+  const busy = isBusy(job);
 
   const blocker = sdUpdateBlocker({
     key,
@@ -174,7 +146,7 @@ function Firmware({ link }: { link: PrinterLink }) {
   const start = (release: Release) => {
     if (busy || !release.url) return;
     tap('medium');
-    void copyToCard(link, release, setJob, cancelRef);
+    startCopy(link, release);
   };
 
   return (
@@ -219,9 +191,9 @@ function Firmware({ link }: { link: PrinterLink }) {
             catalogError={check.catalogError}
             blocker={blocker}
             onStart={start}
-            onCancel={() => cancelRef.current?.()}
+            onCancel={() => cancelCopy(cfg.id)}
             onRetryCatalog={() => update(tag, { catalog: null, catalogError: null })}
-            onReset={() => setJob({ step: 'idle' })}
+            onReset={() => resetCopy(cfg.id)}
           />
         ) : (
           <Panel style={{ gap: S.m }}>
@@ -402,7 +374,7 @@ function Action({
         />
         <Stage n={3} label="Check the copy" state={job.step === 'check' ? 'now' : 'next'} />
         <Txt v="small" color={C.muted}>
-          Keep this screen open until it’s done. The phone stays awake meanwhile.
+          You can leave this screen or look at another printer: the copy keeps going as long as BamLan stays open, and the phone stays awake meanwhile.
         </Txt>
         <Btn kind="danger" label="Cancel" onPress={onCancel} />
       </Panel>
@@ -583,136 +555,6 @@ function TextLink({
 const Icon = ({ name }: { name: keyof typeof MaterialCommunityIcons.glyphMap }) => (
   <MaterialCommunityIcons name={name} size={18} color={C.text} />
 );
-
-// ---------------------------------------------------------------------------
-// The transfer
-
-/** Calls `fn` at most every `ms`, so progress doesn't re-render the screen hundreds of times. */
-function every<A extends unknown[]>(ms: number, fn: (...a: A) => void) {
-  let last = 0;
-  return (...a: A) => {
-    const now = Date.now();
-    if (now - last < ms) return;
-    last = now;
-    fn(...a);
-  };
-}
-
-const cancelled = () => new FtpError('Cancelled');
-
-async function copyToCard(
-  link: PrinterLink,
-  release: Release,
-  setJob: (j: Job) => void,
-  cancelRef: { current: (() => void) | null },
-) {
-  const sd = sdCardFor(link);
-  const name = fileNameFromUrl(release.url!) ?? `firmware_${release.version}.zip`;
-  const abort = new AbortController();
-  let copying = false;
-  cancelRef.current = () => {
-    abort.abort();
-    sd.cancel();
-  };
-  const stillOk = () => {
-    const s = link.getSnapshot();
-    const p = s.printer;
-    const model = modelInfo(link.config.model ?? s.detectedModel ?? undefined);
-    return sdUpdateBlocker({
-      key: firmwareKeyFor(model.id, p?.productName),
-      online: s.status === 'online' && !!p,
-      state: p?.state ?? null,
-      sdcard: p?.sdcard ?? null,
-      installed: p?.firmware ?? null,
-    });
-  };
-
-  try {
-    dbg('firmware', `update ${release.version} for ${link.config.model ?? 'unknown model'}: ${name}`);
-    setJob({ step: 'download', bytes: 0, total: 0 });
-    const onDownload = every(150, (bytes: number, total: number) => setJob({ step: 'download', bytes, total }));
-    let local: LocalFile | null = null;
-    let size: number;
-    if (sd.demo) {
-      size = DEMO_FIRMWARE_BYTES;
-      await pretend(size, onDownload, abort.signal);
-    } else {
-      local = await downloadFirmware(release.url!, name, onDownload, abort.signal);
-      size = local.size;
-    }
-    dbg('firmware', `downloaded ${size} bytes`);
-    if (abort.signal.aborted) throw cancelled();
-
-    // A print may have started while we downloaded.
-    const blocked = stillOk();
-    if (blocked) throw new Error(blocked);
-    const free = await sd.freeSpace();
-    if (free !== null && free < size + SPARE_BYTES)
-      throw new Error(
-        `Not enough room on the SD card: the package needs ${formatBytes(size)}, and ${formatBytes(free)} is free.`,
-      );
-
-    dbg('firmware', `copying to the card, ${free === null ? 'free space unknown' : `${free} bytes free`}`);
-    setJob({ step: 'copy', bytes: 0, total: size });
-    copying = true;
-    const reader = local ? openReader(local) : demoReader(size);
-    try {
-      await sd.upload(
-        '/' + name,
-        reader.next,
-        every(150, (bytes: number) => setJob({ step: 'copy', bytes, total: size })),
-      );
-    } finally {
-      reader.close();
-    }
-    copying = false;
-
-    dbg('firmware', 'copy finished, checking size on the card');
-    setJob({ step: 'check' });
-    const onCard = (await sd.list('/')).find((e) => e.name === name && !e.isDir);
-    if (!onCard || onCard.size !== size) throw new Error('The copy on the SD card is incomplete. Try again.');
-    setJob({ step: 'done', name, demo: sd.demo });
-  } catch (e) {
-    dbgError('firmware', 'update failed', e);
-    // Don't leave half a package on the card for the printer to trip over.
-    if (copying) void sd.delete('/' + name).catch(() => {});
-    if (abort.signal.aborted) setJob({ step: 'idle' });
-    else setJob({ step: 'error', message: e instanceof FtpError ? sdErrorText(e) : errorText(e) });
-  } finally {
-    cancelRef.current = null;
-  }
-}
-
-function errorText(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e);
-  if (/network|failed to connect|unable to resolve|timeout/i.test(msg))
-    return 'The download didn’t get through. Is the phone online?';
-  return msg.endsWith('.') ? msg : `${msg}.`;
-}
-
-/** The demo's download: three seconds of progress. */
-async function pretend(size: number, onProgress: (b: number, t: number) => void, signal: AbortSignal) {
-  for (let i = 1; i <= 30; i++) {
-    await new Promise((r) => setTimeout(r, 100));
-    if (signal.aborted) throw cancelled();
-    onProgress(Math.round((size * i) / 30), size);
-  }
-}
-
-/** The demo's file: zeros, in 4 MB chunks. */
-function demoReader(size: number) {
-  const chunk = new Uint8Array(4 * 1024 * 1024);
-  let sent = 0;
-  return {
-    next: async () => {
-      if (sent >= size) return null;
-      const n = Math.min(chunk.length, size - sent);
-      sent += n;
-      return n === chunk.length ? chunk : chunk.subarray(0, n);
-    },
-    close: () => {},
-  };
-}
 
 const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: C.base },

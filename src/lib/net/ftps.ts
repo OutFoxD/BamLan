@@ -20,7 +20,14 @@ import { ByteStream, concat, utf8Decode, utf8Encode } from './bytes';
 export type DataMode = 'tls' | 'plain' | 'clear';
 
 /** Opens a data connection; with `tls`, resuming the control connection's TLS session. */
-export type DataOpener = (host: string, port: number, tls: boolean, timeoutMs: number) => Promise<ByteStream>;
+export type DataOpener = (
+  host: string,
+  port: number,
+  tls: boolean,
+  timeoutMs: number,
+  /** The control connection, whose TLS session a `tls` data connection resumes. */
+  control: ByteStream,
+) => Promise<ByteStream>;
 export type ControlOpener = (host: string, port: number, timeoutMs: number) => Promise<ByteStream>;
 
 export interface FtpsConfig {
@@ -98,6 +105,8 @@ export class FtpsClient {
   private pending: (Reply | Error)[] = [];
   private closed = false;
   private queue: Promise<unknown> = Promise.resolve();
+  /** The root listing made while probing data modes, handed out once to the next list('/'). */
+  private probe: FtpEntry[] | null = null;
   private activeData: ByteStream | null = null;
   readonly mode: DataMode;
 
@@ -117,18 +126,24 @@ export class FtpsClient {
 
   /**
    * Connects and logs in, trying each data mode in turn until a directory
-   * listing works. Pass `modes` with the remembered mode first.
+   * listing works. Pass `modes` with the remembered mode first. While more modes
+   * are left to try, a silent data connection gives up after PROBE_MS.
+   * `onStep` gets a short line for the screen at each step.
    */
-  static async open(cfg: FtpsConfig, modes: DataMode[]): Promise<FtpsClient> {
+  static async open(cfg: FtpsConfig, modes: DataMode[], onStep?: (text: string) => void): Promise<FtpsClient> {
     const attempts: { mode: DataMode; err: Error }[] = [];
     dbg('ftps', `open ${cfg.host}:${cfg.port ?? 990}, modes ${modes.join(' > ')}`);
-    for (const mode of modes) {
+    for (const [i, mode] of modes.entries()) {
       let client: FtpsClient | null = null;
       const t0 = Date.now();
+      const last = i === modes.length - 1;
       try {
         dbg('ftps', `trying mode ${mode}`);
-        client = await FtpsClient.connect(cfg, mode);
-        await client.list('/');
+        onStep?.(i === 0 ? 'Connecting to the printer…' : `Trying another way in (${i + 1} of ${modes.length})…`);
+        client = await FtpsClient.connect(cfg, mode, () => onStep?.('Logging in…'));
+        onStep?.('Reading the card…');
+        const top = await client.list('/', last ? undefined : Math.min(PROBE_MS, cfg.timeoutMs ?? 10000));
+        client.probe = top;
         dbg('ftps', `mode ${mode} works (${Date.now() - t0} ms)`);
         return client;
       } catch (e) {
@@ -148,10 +163,11 @@ export class FtpsClient {
     throw new FtpError(same ? first.err.message : detail, first.err instanceof FtpError ? first.err.code : 0);
   }
 
-  static async connect(cfg: FtpsConfig, mode: DataMode): Promise<FtpsClient> {
+  static async connect(cfg: FtpsConfig, mode: DataMode, onLogin?: () => void): Promise<FtpsClient> {
     const timeout = cfg.timeoutMs ?? 10000;
     const control = await cfg.openControl(cfg.host, cfg.port ?? 990, timeout);
     dbg('ftps', 'control connection open');
+    onLogin?.();
     const c = new FtpsClient(control, cfg, mode);
     try {
       const hello = await c.read();
@@ -173,15 +189,27 @@ export class FtpsClient {
 
   // ------------------------------------------------------------------ public
 
-  list(path: string): Promise<FtpEntry[]> {
+  /** Lists a folder. `idleMs` overrides how long a silent data connection may take. */
+  list(path: string, idleMs?: number): Promise<FtpEntry[]> {
+    const probe = this.probe;
+    this.probe = null;
+    if (probe && (path === '/' || path === '')) return Promise.resolve(probe);
     return this.serial(async () => {
       await this.expectRaw(`CWD ${path}`, 250);
       const chunks: Uint8Array[] = [];
-      await this.transfer('LIST', async (data) => {
-        await this.pump(data, (c) => {
-          chunks.push(c);
-        });
-      });
+      await this.transfer(
+        'LIST',
+        async (data) => {
+          await this.pump(
+            data,
+            (c) => {
+              chunks.push(c);
+            },
+            idleMs,
+          );
+        },
+        idleMs,
+      );
       const now = new Date();
       return utf8Decode(chunks.reduce((a, b) => concat(a, b), new Uint8Array(0)))
         .split(/\r?\n/)
@@ -192,6 +220,7 @@ export class FtpsClient {
 
   /** Streams a file to `sink`. Resolves with the byte count once the printer confirms. */
   download(path: string, sink: (chunk: Uint8Array) => Promise<void> | void, onProgress?: (bytes: number) => void) {
+    this.probe = null;
     return this.serial(async () => {
       let total = 0;
       let chain: Promise<void> = Promise.resolve();
@@ -212,6 +241,7 @@ export class FtpsClient {
    * Resolves with the byte count once the printer confirms.
    */
   upload(path: string, source: () => Promise<Uint8Array | null>, onProgress?: (bytes: number) => void) {
+    this.probe = null;
     return this.serial(async () => {
       let total = 0;
       await this.transfer(`STOR ${path}`, async (data) => {
@@ -238,6 +268,7 @@ export class FtpsClient {
   }
 
   delete(path: string) {
+    this.probe = null;
     return this.serial(() => this.expectRaw(`DELE ${path}`, 250));
   }
 
@@ -276,8 +307,8 @@ export class FtpsClient {
 
   // ------------------------------------------------------------------ transfers
 
-  private async transfer(command: string, body: (data: ByteStream) => Promise<void>) {
-    const timeout = this.cfg.timeoutMs ?? 10000;
+  private async transfer(command: string, body: (data: ByteStream) => Promise<void>, idleMs?: number) {
+    const timeout = idleMs ?? this.cfg.timeoutMs ?? 10000;
     const pasv = await this.cmd('PASV');
     if (pasv.code !== 227) throw new FtpError(pasv.text, pasv.code);
     const m = /(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)/.exec(pasv.text);
@@ -286,7 +317,7 @@ export class FtpsClient {
     dbg('ftps', `${command.split(' ')[0]}: data port ${port} (printer announced ${m.slice(1, 5).join('.')}), mode ${this.mode}`);
     const tData = Date.now();
     // Use the address we already talk to: printers can announce a different interface.
-    const dataP = this.cfg.openData(this.cfg.host, port, this.mode === 'tls', timeout);
+    const dataP = this.cfg.openData(this.cfg.host, port, this.mode === 'tls', timeout, this.control);
     dataP.then(
       () => dbg('ftps', `data connection up after ${Date.now() - tData} ms`),
       (e) => dbg('ftps', `data connection failed after ${Date.now() - tData} ms: ${describeError(e)}`),
@@ -303,14 +334,14 @@ export class FtpsClient {
     } finally {
       this.activeData = null;
     }
-    const done = await this.read(timeout * 6);
+    const done = await this.read((this.cfg.timeoutMs ?? 10000) * 6);
     dbg('ftps', `< ${done.code} ${done.text} (transfer took ${Date.now() - tData} ms)`);
     if (done.code !== 226 && done.code !== 250) throw new FtpError(done.text, done.code);
   }
 
   /** Feeds `onChunk` until the data connection closes; fails if nothing arrives for a while. */
-  private pump(data: ByteStream, onChunk: (c: Uint8Array) => void) {
-    const idle = this.cfg.timeoutMs ?? 10000;
+  private pump(data: ByteStream, onChunk: (c: Uint8Array) => void, idleMs?: number) {
+    const idle = idleMs ?? this.cfg.timeoutMs ?? 10000;
     return new Promise<void>((resolve, reject) => {
       let timer = setTimeout(stall, idle);
       function stall() {
@@ -434,8 +465,15 @@ export class FtpsClient {
   }
 }
 
-/** Modes to try for a model, best first. */
+/** How long a data connection may stay silent while other modes are left to try. */
+export const PROBE_MS = 4000;
+
+/**
+ * Modes to try for a model, best first. After the model's own mode, `clear`
+ * comes before `plain`: a printer that refuses it says so at once (522), while
+ * a wrong `plain` only shows by going silent.
+ */
 export function dataModesFor(model: string | undefined): DataMode[] {
-  if (model === 'A1' || model === 'A1MINI') return ['plain', 'clear', 'tls'];
-  return ['tls', 'plain', 'clear'];
+  if (model === 'A1' || model === 'A1MINI') return ['clear', 'plain', 'tls'];
+  return ['tls', 'clear', 'plain'];
 }

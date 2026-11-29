@@ -27,12 +27,20 @@ export interface SdCard {
   freeSpace(): Promise<number | null>;
   /** Stops whatever is running and drops the connection. */
   cancel(): void;
+  /** What the card is doing while it connects ("Logging in…"), or null. */
+  subscribeStatus(listener: (status: string | null) => void): () => void;
 }
 
 export type FtpsOpeners = Pick<FtpsConfig, 'openControl' | 'openData'>;
 
 /** What worked last time, per printer: the next connection tries it first. */
-const rememberedMode = new Map<string, DataMode>();
+export interface ModeMemory {
+  get(printerId: string): DataMode | undefined;
+  set(printerId: string, mode: DataMode): void;
+}
+
+const inMemory = new Map<string, DataMode>();
+const memoryOnly: ModeMemory = { get: (id) => inMemory.get(id), set: (id, m) => void inMemory.set(id, m) };
 
 export class FtpsSdCard implements SdCard {
   readonly demo = false;
@@ -40,13 +48,29 @@ export class FtpsSdCard implements SdCard {
   private opening: Promise<FtpsClient> | null = null;
   private busy = 0;
   private idleTimer?: ReturnType<typeof setTimeout>;
+  private status: string | null = null;
+  private statusListeners = new Set<(s: string | null) => void>();
 
   constructor(
     private readonly config: PrinterConfig,
     private readonly model: () => PrinterModel | undefined,
     private readonly openers: FtpsOpeners,
     private readonly idleMs = 20_000,
+    private readonly memory: ModeMemory = memoryOnly,
   ) {}
+
+  subscribeStatus(listener: (status: string | null) => void) {
+    this.statusListeners.add(listener);
+    listener(this.status);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  private setStatus(s: string | null) {
+    this.status = s;
+    this.statusListeners.forEach((l) => l(s));
+  }
 
   list(path: string) {
     return this.run((c) => c.list(path), true);
@@ -76,7 +100,7 @@ export class FtpsSdCard implements SdCard {
 
   private modes(): DataMode[] {
     const base = dataModesFor(this.model());
-    const first = rememberedMode.get(this.config.id);
+    const first = this.memory.get(this.config.id);
     return first ? [first, ...base.filter((m) => m !== first)] : base;
   }
 
@@ -90,15 +114,17 @@ export class FtpsSdCard implements SdCard {
         timeoutMs: 10_000,
       },
       this.modes(),
+      (step) => this.setStatus(step),
     )
       .then((c) => {
         dbg('sd', `connected, mode ${c.mode}`);
         this.client = c;
-        rememberedMode.set(this.config.id, c.mode);
+        this.memory.set(this.config.id, c.mode);
         return c;
       })
       .finally(() => {
         this.opening = null;
+        this.setStatus(null);
       });
     return this.opening;
   }
@@ -253,6 +279,11 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** A pretend card for the demo printer: browsing, progress and deleting work, no bytes move. */
 export class DemoSdCard implements SdCard {
   readonly demo = true;
+
+  subscribeStatus(listener: (status: string | null) => void) {
+    listener(null);
+    return () => {};
+  }
   private tree = demoTree();
   private stopped = 0;
 

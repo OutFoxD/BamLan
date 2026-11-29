@@ -74,11 +74,15 @@ function Files({ link, dir }: { link: PrinterLink; dir: string }) {
   const [free, setFree] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState<FtpEntry | null>(null);
+  const [step, setStep] = useState<string | null>(null);
+  const [startedAt, setStartedAt] = useState(() => Date.now());
   const seq = useRef(0);
+  useEffect(() => sd.subscribeStatus(setStep), [sd]);
 
   const reload = useCallback(
     async (pull = false) => {
       const n = ++seq.current;
+      setStartedAt(Date.now());
       if (pull) setRefreshing(true);
       try {
         const entries = sortEntries(await sd.list(dir));
@@ -160,8 +164,9 @@ function Files({ link, dir }: { link: PrinterLink; dir: string }) {
             <View style={styles.empty}>
               <ActivityIndicator color={C.muted} />
               <Txt v="small" color={C.muted}>
-                Opening the SD card…
+                {step ?? 'Reading the SD card…'}
               </Txt>
+              <SlowHint since={startedAt} />
             </View>
           ) : load.state === 'error' ? (
             <Empty icon="alert-circle-outline" text={load.message}>
@@ -426,6 +431,22 @@ function FileSheet({
         )}
       </View>
     </Sheet>
+  );
+}
+
+/** After a few seconds of waiting, says why. The first visit to a printer is the slow one. */
+function SlowHint({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const secs = Math.floor((now - since) / 1000);
+  if (secs < 4) return null;
+  return (
+    <Txt v="small" color={C.faint} style={{ textAlign: 'center', paddingHorizontal: S.xl }}>
+      {secs} s. The first time, BamLan tries the ways this printer might accept; after that it remembers.
+    </Txt>
   );
 }
 

@@ -268,7 +268,10 @@ export class PrinterConnection implements PrinterLink {
       this.version = msg;
       const product = msg.info.module?.find?.((m: any) => m?.name === 'ota')?.product_name;
       const detected = modelFromProductName(product) ?? null;
-      dbg('mqtt', `${this.config.name}: get_version product "${product}" -> model ${detected ?? 'unknown'}`);
+      const modules = (msg.info.module ?? [])
+        .map((m: any) => `${m?.name}${m?.product_name ? `="${m.product_name}"` : ''}${m?.hw_ver ? ` hw ${m.hw_ver}` : ''}`)
+        .join(', ');
+      dbg('mqtt', `${this.config.name}: get_version product "${product}" -> model ${detected ?? 'unknown'}; modules: ${modules}`);
       if (this.reported) this.reported = normalize(this.raw, this.version);
       this.publishPrinter({ detectedModel: detected });
       return;

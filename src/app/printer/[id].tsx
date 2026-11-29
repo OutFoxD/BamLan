@@ -23,6 +23,7 @@ import { isActive } from '@/lib/bambu/state';
 import { activeTray } from '@/lib/format';
 import { useDiscovery } from '@/store/discovery';
 import { cacheKey, useKnownLatest } from '@/store/firmware';
+import { copySummary, useCopyJob } from '@/store/firmwareCopy';
 import { useLink, useSnapshot } from '@/store/printers';
 import { C, R, S, accentFor, inkOn, themedStyles, useTheme } from '@/theme/tokens';
 
@@ -42,6 +43,8 @@ export default function PrinterScreen() {
     ? firmwareKeyFor(link.config.model ?? snap.detectedModel ?? undefined, snap.printer?.productName)
     : null;
   const knownLatest = useKnownLatest(fwKey ? cacheKey(fwKey, link?.config.demo) : null);
+  const copyJob = useCopyJob(id ?? '');
+  const copyLine = copySummary(copyJob);
 
   useFocusEffect(
     useCallback(() => {
@@ -150,7 +153,7 @@ export default function PrinterScreen() {
             <Section
               id="details"
               title="Printer details"
-              summary={fwUpdate ? 'Firmware update available' : p.firmware ? `Firmware ${p.firmware}` : cfg.host}
+              summary={copyLine ?? (fwUpdate ? 'Firmware update available' : p.firmware ? `Firmware ${p.firmware}` : cfg.host)}
               initiallyOpen={false}
             >
               <View style={{ gap: S.s }}>
@@ -169,8 +172,8 @@ export default function PrinterScreen() {
                 <NavRow
                   icon="chip"
                   label="Firmware"
-                  value={p.firmware ?? 'Unknown'}
-                  badge={fwUpdate ? 'Update' : undefined}
+                  value={copySummary(copyJob, true) ?? p.firmware ?? 'Unknown'}
+                  badge={fwUpdate && !copyLine ? 'Update' : undefined}
                   onPress={() => router.push({ pathname: '/firmware', params: { id: cfg.id } })}
                 />
                 <NavRow

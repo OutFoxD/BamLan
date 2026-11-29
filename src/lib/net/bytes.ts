@@ -28,6 +28,10 @@ export interface TlsOptions {
   maxTls12?: boolean;
   /** Fail with a clear message if the connection did not resume the earlier session with the same key. */
   expectResume?: boolean;
+  /** TLS session cache to use: connections in one group can resume each other's sessions. */
+  sessionGroup?: string;
+  /** Start the group with an empty cache (a new FTPS login). */
+  sessionGroupNew?: boolean;
 }
 
 /** Opens a TLS connection that accepts the printer's self-signed certificate. */
