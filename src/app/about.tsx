@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import { useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,13 +6,13 @@ import { Header } from '@/components/Header';
 import { Panel, Txt } from '@/components/ui';
 import licenses from '@/generated/licenses.json';
 import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
+import { versionLabel } from '@/lib/appVersion';
 
 type Pkg = { name: string; version: string; license: string; copyright: string };
 
 export default function About() {
   useTheme();
   const insets = useSafeAreaInsets();
-  const version = Constants.expoConfig?.version ?? '';
   const [open, setOpen] = useState<string | null>(null);
 
   const groups = useMemo(() => {
@@ -32,7 +31,7 @@ export default function About() {
           <View>
             <Txt v="display">BamLan</Txt>
             <Txt v="small" color={C.muted}>
-              Version {version}
+              Version {versionLabel}
             </Txt>
           </View>
         </View>

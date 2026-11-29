@@ -9,6 +9,7 @@ import { Btn, Panel, tap, Txt } from '@/components/ui';
 import { setAppearance } from '@/store/appearance';
 import { NotifySettings, setNotifySettings, useNotifySettings } from '@/store/notifySettings';
 import { refreshPrintWatch, sendTestNotification } from '@/store/printWatch';
+import { versionLabel } from '@/lib/appVersion';
 import { C, Palette, R, S, THEMES, themedStyles, useTheme } from '@/theme/tokens';
 
 import { background } from '../../modules/bamlan-background';
@@ -109,6 +110,10 @@ export default function Settings() {
           </View>
           <MaterialCommunityIcons name="chevron-right" size={22} color={C.faint} />
         </Pressable>
+
+        <Txt v="small" color={C.faint} style={{ textAlign: 'center' }} selectable>
+          BamLan {versionLabel}
+        </Txt>
       </ScrollView>
     </View>
   );

@@ -61,7 +61,8 @@
     "test:sdcard": "tsx test/sdcard.test.ts",
     "test:debug": "tsx test/debug.test.ts",
     "test:events": "tsx test/events.test.ts",
-    "printer-messages": "node scripts/printer-messages.mjs"
+    "printer-messages": "node scripts/printer-messages.mjs",
+    "bump": "node scripts/bump-version.mjs"
   },
   "private": true
 }

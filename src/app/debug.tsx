@@ -1,10 +1,10 @@
-import Constants from 'expo-constants';
 import { useSyncExternalStore } from 'react';
 import { FlatList, Platform, Share, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Header } from '@/components/Header';
 import { Btn, Txt } from '@/components/ui';
+import { versionLabel } from '@/lib/appVersion';
 import { clearLog, dumpLog, getLines, getVersion, subscribe } from '@/lib/debug';
 import { printers, usePrinterConfigs } from '@/store/printers';
 import { C, S, themedStyles, useTheme } from '@/theme/tokens';
@@ -18,7 +18,7 @@ function stamp(t: number) {
 /** What the sender should include with a log; never an access code or full serial. */
 export function debugHeader(configs: ReturnType<typeof usePrinterConfigs>): string[] {
   const lines = [
-    `BamLan ${Constants.expoConfig?.version ?? '?'} on ${Platform.OS} ${String(Platform.Version)}`,
+    `BamLan ${versionLabel} on ${Platform.OS} ${String(Platform.Version)}`,
     `Printers: ${
       configs.length
         ? configs.map((c) => `${c.model ?? 'auto'}${c.demo ? ' (demo)' : ''} camera=${c.cameraMode}`).join('; ')
