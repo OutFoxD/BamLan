@@ -38,11 +38,14 @@ interface Watch {
   pending: number;
   offlineSince: number | null;
   lostTimer?: ReturnType<typeof setTimeout>;
+  giveUpTimer?: ReturnType<typeof setTimeout>;
   lostSent: boolean;
 }
 
 /** Offline this long during a print: say so. */
 const LOST_AFTER_MS = 3 * 60_000;
+/** Offline this long: stop watching (the printer is probably off). */
+const GIVE_UP_AFTER_MS = 30 * 60_000;
 
 const watches = new Map<string, Watch>();
 let started = false;
@@ -96,6 +99,7 @@ function sync() {
     if (printers.link(id) !== w.link) {
       w.unsub();
       clearTimeout(w.lostTimer);
+      clearTimeout(w.giveUpTimer);
       watches.delete(id);
     }
   }
@@ -127,8 +131,10 @@ function onReport(id: string, w: Watch) {
   if (snap.status === 'offline' && w.watching && w.offlineSince === null) {
     w.offlineSince = Date.now();
     w.lostTimer = setTimeout(() => lost(id, w), LOST_AFTER_MS);
+    w.giveUpTimer = setTimeout(() => giveUp(id, w), GIVE_UP_AFTER_MS);
   } else if (snap.status === 'online' && w.offlineSince !== null) {
     clearTimeout(w.lostTimer);
+    clearTimeout(w.giveUpTimer);
     w.offlineSince = null;
     if (w.lostSent) background.cancel(tag(id, 'lost'));
     w.lostSent = false;
@@ -158,6 +164,7 @@ function settle(id: string, w: Watch) {
   if (!w.watching || w.pending > 0 || isJobActive(w.link.getSnapshot().printer?.state)) return;
   w.watching = false;
   clearTimeout(w.lostTimer);
+  clearTimeout(w.giveUpTimer);
   w.offlineSince = null;
   dbg('notify', `${w.link.config.name}: job over, done watching`);
   printers.release(id);
@@ -171,10 +178,10 @@ async function notify(id: string, w: Watch, e: PrintEvent) {
   if (appActive && viewing === id) return dbg('notify', `${cfg.name}: ${e.kind}, on screen already`);
   w.pending++;
   try {
-    const d = describeEvent(e, cfg.name);
+    const model = cfg.model ?? w.link.getSnapshot().detectedModel ?? undefined;
+    const d = describeEvent(e, cfg.name, model);
     const wantsPhoto =
       settings.photo && (e.kind === 'finished' || e.kind === 'firstLayer' || (e.kind === 'failed' && !e.cancelled));
-    const model = cfg.model ?? w.link.getSnapshot().detectedModel ?? undefined;
     const image = wantsPhoto ? await takeSnapshot(cfg, model, `${cfg.id}-${e.kind}`, snapshotDeps) : null;
     if (e.kind === 'finished' || e.kind === 'failed')
       ['paused', 'attention', 'lost', 'firstLayer'].forEach((k) => background.cancel(tag(id, k)));
@@ -203,10 +210,48 @@ function lost(id: string, w: Watch) {
   dbg('notify', `${name}: unreachable for ${Math.round((Date.now() - w.offlineSince) / 60000)} min during a print`);
   background.post('events', tag(id, 'lost'), {
     title: `Lost the connection to ${name}`,
-    text: 'BamLan keeps trying to reach it. The print carries on without the app.',
+    text: 'BamLan keeps trying for half an hour. The print carries on without the app.',
     url: printerUrl(id),
     error: true,
   });
+}
+
+/** Unreachable for half an hour: stop watching and let it disconnect in the background. */
+function giveUp(id: string, w: Watch) {
+  if (w.offlineSince === null || !w.watching) return;
+  w.watching = false;
+  w.offlineSince = null;
+  w.prev = null;
+  dbg('notify', `${w.link.config.name}: unreachable for 30 min, stopped watching`);
+  printers.release(id);
+  refreshService();
+}
+
+/**
+ * A sample notification, to check how they look: from the first printer that's
+ * connected, with a camera photo if photos are on. Resolves with what happened.
+ */
+export async function sendTestNotification(): Promise<string> {
+  if (!background.available) return 'Notifications work in the Android app.';
+  if (!background.notificationsEnabled()) return 'Notifications are off for BamLan.';
+  const candidates = [...watches.values()].filter((w) => w.link.getSnapshot().status === 'online');
+  const w = candidates.find((x) => x.watching) ?? candidates[0];
+  const cfg = w?.link.config;
+  let image: string | null = null;
+  if (w && cfg && getNotifySettings().photo) {
+    const model = cfg.model ?? w.link.getSnapshot().detectedModel ?? undefined;
+    image = await takeSnapshot(cfg, model, `${cfg.id}-test`, snapshotDeps);
+  }
+  background.post('events', 'test', {
+    title: cfg ? `${cfg.name}: this is a test` : 'BamLan: this is a test',
+    text: 'Print notifications look like this one.',
+    imagePath: image,
+    url: cfg ? printerUrl(cfg.id) : undefined,
+  });
+  dbg('notify', `test notification${image ? ' with photo' : ''}${cfg ? ` from ${cfg.name}` : ''}`);
+  if (!cfg) return 'Sent, without a photo: no printer is connected.';
+  if (getNotifySettings().photo && !image) return `Sent, but no photo came from ${cfg.name}'s camera. The Debug log says why.`;
+  return 'Sent.';
 }
 
 /** Starts, updates or stops the "watching" service to match the printers being watched. */

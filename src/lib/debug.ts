@@ -1,5 +1,5 @@
 /**
- * In-memory debug log (last 600 lines), shown in Settings > Debug log and shareable
+ * In-memory debug log (last 3000 lines), shown in Settings > Debug log and shareable
  * as text. Nothing is written to disk or sent anywhere.
  *
  * Secrets never enter it: access codes and serial numbers are registered with
@@ -12,7 +12,7 @@ export interface DebugLine {
   text: string;
 }
 
-const MAX_LINES = 600;
+const MAX_LINES = 3000;
 const lines: DebugLine[] = [];
 const listeners = new Set<() => void>();
 const secrets = new Map<string, string>();

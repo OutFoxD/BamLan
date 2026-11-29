@@ -38,11 +38,11 @@ const tests: [string, () => void][] = [
     },
   ],
   [
-    'keeps only the newest 600 lines',
+    'keeps only the newest 3000 lines',
     () => {
       clearLog();
-      for (let i = 0; i < 650; i++) dbg('app', `line ${i}`);
-      assert.equal(getLines().length, 600);
+      for (let i = 0; i < 3050; i++) dbg('app', `line ${i}`);
+      assert.equal(getLines().length, 3000);
       assert.equal(getLines()[0].text, 'line 50');
     },
   ],

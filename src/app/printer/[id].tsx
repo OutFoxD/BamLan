@@ -141,7 +141,7 @@ export default function PrinterScreen() {
           }
         />
 
-        <Alerts snap={snap} />
+        <Alerts snap={snap} model={cfg.model} />
         {!cfg.demo ? <NotifyPrompt printing={busy} /> : null}
 
         {p ? (

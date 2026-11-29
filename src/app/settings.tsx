@@ -8,7 +8,7 @@ import { Header } from '@/components/Header';
 import { Btn, Panel, tap, Txt } from '@/components/ui';
 import { setAppearance } from '@/store/appearance';
 import { NotifySettings, setNotifySettings, useNotifySettings } from '@/store/notifySettings';
-import { refreshPrintWatch } from '@/store/printWatch';
+import { refreshPrintWatch, sendTestNotification } from '@/store/printWatch';
 import { C, Palette, R, S, THEMES, themedStyles, useTheme } from '@/theme/tokens';
 
 import { background } from '../../modules/bamlan-background';
@@ -126,6 +126,8 @@ const EVENT_ROWS: { key: keyof NotifySettings['events']; label: string; note?: s
 function NotificationsPanel() {
   const n = useNotifySettings();
   const [allowed, setAllowed] = useState(() => background.notificationsEnabled());
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
   if (!background.available)
     return (
       <Panel style={{ gap: S.s }}>
@@ -181,6 +183,23 @@ function NotificationsPanel() {
           onChange={(v) => setNotifySettings({ events: { [r.key]: v } })}
         />
       ))}
+      <View style={styles.divider} />
+      <View style={{ gap: S.s }}>
+        <Btn
+          label="Send a test notification"
+          busy={testing}
+          disabled={!allowed}
+          onPress={async () => {
+            setTesting(true);
+            setTestResult(null);
+            setTestResult(await sendTestNotification());
+            setTesting(false);
+          }}
+        />
+        <Txt v="small" color={C.muted}>
+          {testResult ?? 'Uses a photo from the first connected printer. Taking it can take a few seconds.'}
+        </Txt>
+      </View>
     </Panel>
   );
 }

@@ -58,6 +58,19 @@ export default function About() {
             </Txt>
             <Txt v="label">Claude by Anthropic</Txt>
           </View>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Printer message texts from ha-bambulab. Opens the project"
+            onPress={() => void Linking.openURL('https://github.com/greghesp/ha-bambulab')}
+            style={({ pressed }) => [styles.credit, pressed && { opacity: 0.6 }]}
+          >
+            <Txt v="small" color={C.muted}>
+              Printer message texts by Bambu Lab, collected by
+            </Txt>
+            <Txt v="label" color={C.plate}>
+              ha-bambulab (MIT)
+            </Txt>
+          </Pressable>
         </Panel>
 
         <Panel style={styles.gap}>

@@ -60,7 +60,8 @@
     "test:firmware": "tsx test/firmware.test.ts",
     "test:sdcard": "tsx test/sdcard.test.ts",
     "test:debug": "tsx test/debug.test.ts",
-    "test:events": "tsx test/events.test.ts"
+    "test:events": "tsx test/events.test.ts",
+    "printer-messages": "node scripts/printer-messages.mjs"
   },
   "private": true
 }

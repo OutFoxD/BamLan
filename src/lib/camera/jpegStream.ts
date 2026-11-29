@@ -61,6 +61,10 @@ export function startJpegStream(
     stall = setTimeout(() => stream?.destroy(), 15000);
   };
 
+  // Waits longer after each failed attempt (5 s up to 60 s), back to short once frames flow.
+  let failures = 0;
+  const backoff = () => Math.min(60_000, 5000 * 2 ** Math.min(failures++, 4));
+
   const connect = async () => {
     if (stopped) return;
     try {
@@ -76,6 +80,7 @@ export function startJpegStream(
         resetStall();
         for (const f of parser.push(chunk)) {
           gotFrame = true;
+          failures = 0;
           onFrame('data:image/jpeg;base64,' + toBase64(f));
         }
       });
@@ -87,15 +92,16 @@ export function startJpegStream(
           dbg('camera', 'jpeg: connection refused before the first frame');
           onError('Camera refused the connection');
         }
-        retry = setTimeout(connect, 3000);
+        retry = setTimeout(connect, gotFrame ? 3000 : backoff());
       });
       s.write(authPacket(accessCode));
       resetStall();
     } catch {
       if (stopped) return;
-      dbg('camera', `jpeg: can't reach ${host}`);
+      const wait = backoff();
+      dbg('camera', `jpeg: can't reach ${host}, next try in ${wait / 1000} s`);
       onError(`Can't reach the camera on ${host}`);
-      retry = setTimeout(connect, 5000);
+      retry = setTimeout(connect, wait);
     }
   };
 

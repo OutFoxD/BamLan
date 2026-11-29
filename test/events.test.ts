@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 
+import { hmsLevel, hmsText, printErrorText } from '../src/lib/bambu/messages';
 import { describeEvent, detectEvents, newMemory, PrintEvent, progressLine } from '../src/lib/bambu/printEvents';
 import { normalize, PrinterStatus } from '../src/lib/bambu/state';
 
@@ -63,7 +64,7 @@ const tests: [string, () => void][] = [
     () => {
       const runout = run(report({}), report({ gcode_state: 'PAUSE', stg_cur: 6, hms: [HMS] }));
       assert.deepEqual(kinds(runout), ['paused'], 'the HMS message that comes with a pause is covered by it');
-      assert.match(describeEvent(runout[0], 'A1 mini').text, /^Filament runout\. Cable clip/);
+      assert.match(describeEvent(runout[0], 'A1 mini').text, /^Filament runout\.\nCable clip/);
       assert.deepEqual(kinds(run(report({}), report({ gcode_state: 'PAUSE', stg_cur: 16 }))), []);
     },
   ],
@@ -71,7 +72,8 @@ const tests: [string, () => void][] = [
     'new printer messages during a print, each only once',
     () => {
       const e = run(report({}), report({ hms: [HMS] }), report({ hms: [HMS] }));
-      assert.deepEqual(e, [{ kind: 'attention', job: 'Cable clip', codes: ['0300_0100_0001_0007'] }]);
+      assert.deepEqual(e, [{ kind: 'attention', job: 'Cable clip', codes: ['0300_0100_0001_0007'], printError: null }]);
+      assert.match(describeEvent(e[0], 'X1C').text, /^The heatbed temperature is abnormal/);
       // Already showing when we connected: not news.
       assert.deepEqual(kinds(run(report({ hms: [HMS] }), report({ hms: [HMS] }))), []);
     },
@@ -102,6 +104,29 @@ const tests: [string, () => void][] = [
       );
       assert.deepEqual(kinds(e), ['finished', 'firstLayer', 'finished']);
       assert.equal(e[2].job, 'Hook');
+    },
+  ],
+  [
+    'A1 mini filament runout: the reason comes from the print error, not the step',
+    () => {
+      const e = run(
+        report({ stg_cur: 1, layer_num: 0 }),
+        report({ gcode_state: 'PAUSE', stg_cur: 1, layer_num: 0, print_error: 0x03008015 }),
+      );
+      assert.deepEqual(kinds(e), ['paused']);
+      const d = describeEvent(e[0], 'A1 mini', 'A1MINI');
+      assert.match(d.text, /^The filament on external spool has run out/);
+      assert.doesNotMatch(d.text, /bed leveling/i);
+    },
+  ],
+  [
+    'readable texts for codes, per model where Bambu has one',
+    () => {
+      assert.match(printErrorText('0300_8015') ?? '', /run out/);
+      assert.equal(printErrorText('0000_0000'), null);
+      assert.match(hmsText('0300_0200_0001_0001', 'H2D') ?? '', /^The right nozzle/);
+      assert.match(hmsText('0300_0200_0001_0001', 'X1C') ?? '', /^The nozzle temperature/);
+      assert.equal(hmsLevel('0300_0100_0004_0001'), 4);
     },
   ],
   [

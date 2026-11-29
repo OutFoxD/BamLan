@@ -8,6 +8,7 @@ import { Hold, hold } from '@/lib/bambu/holds';
 import { restartDemo } from '@/lib/bambu/demo';
 import { isActive } from '@/lib/bambu/state';
 import { activeTray, clockIn, duration, jobColor, STATE_LABEL } from '@/lib/format';
+import { printErrorText } from '@/lib/bambu/messages';
 import { C, S, inkOn, themedStyles } from '@/theme/tokens';
 import { BuildColumn } from './BuildColumn';
 import { Sheet } from './Sheet';
@@ -100,9 +101,14 @@ export function JobPanel({
       {p.printError ? (
         <View style={styles.err}>
           <MaterialCommunityIcons name="alert-octagon" size={18} color={C.danger} />
-          <Txt v="small" color={C.text} style={{ flex: 1 }}>
-            Printer reported error {p.printError}
-          </Txt>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt v="small" color={C.text}>
+              {printErrorText(p.printError, link.config.model ?? snap.detectedModel) ?? 'The printer reported an error.'}
+            </Txt>
+            <Txt v="small" color={C.muted}>
+              Error {p.printError}
+            </Txt>
+          </View>
         </View>
       ) : null}
 
