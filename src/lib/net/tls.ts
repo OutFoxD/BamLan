@@ -4,27 +4,58 @@
  * (Web uses tls.web.ts, which has no raw sockets.)
  */
 import TcpSocket from 'react-native-tcp-socket';
-import type { ByteStream } from './bytes';
+import type { ByteStream, TlsOptions } from './bytes';
 
 type AnySocket = {
   on(event: string, cb: (...args: any[]) => void): unknown;
-  write(data: Uint8Array): unknown;
+  write(data: Uint8Array, encoding?: undefined, cb?: (err?: Error) => void): unknown;
+  end(): unknown;
   destroy(): unknown;
 };
 
 function wrap(sock: AnySocket): ByteStream {
   let closed = false;
+  let closeErr: Error | undefined;
   const closeCbs: ((err?: Error) => void)[] = [];
+  const dataCbs: ((d: Uint8Array) => void)[] = [];
+  // Native sockets emit data whether or not anyone listens yet; keep it until someone does.
+  let early: Uint8Array[] | null = [];
+  let lastWrite: Promise<void> = Promise.resolve();
   const fireClose = (err?: Error) => {
     if (closed) return;
     closed = true;
+    closeErr = err;
+    // Hand over buffered data first, so a short transfer isn't lost.
+    if (early?.length && dataCbs.length) early.forEach((d) => dataCbs.forEach((cb) => cb(d)));
     closeCbs.forEach((cb) => cb(err));
   };
   sock.on('error', (e: Error) => fireClose(e instanceof Error ? e : new Error(String(e))));
   sock.on('close', () => fireClose());
+  sock.on('data', (d: Uint8Array | string) => {
+    const bytes = typeof d === 'string' ? new Uint8Array(0) : d;
+    if (early) early.push(bytes);
+    else dataCbs.forEach((cb) => cb(bytes));
+  });
+  const writeAsync = (d: Uint8Array) => {
+    if (closed) return Promise.reject(new Error('Connection closed'));
+    const p = new Promise<void>((resolve, reject) => {
+      try {
+        sock.write(d, undefined, (err) => (err ? reject(err) : resolve()));
+      } catch (e) {
+        reject(e);
+      }
+    });
+    lastWrite = p.catch(() => {});
+    return p;
+  };
   return {
     write: (d) => {
-      if (!closed) sock.write(d);
+      if (!closed) void writeAsync(d).catch(() => {});
+    },
+    writeAsync,
+    end: async () => {
+      await lastWrite;
+      if (!closed) sock.end();
     },
     destroy: () => {
       try {
@@ -33,12 +64,23 @@ function wrap(sock: AnySocket): ByteStream {
         fireClose();
       }
     },
-    onData: (cb) => sock.on('data', (d: Uint8Array | string) => cb(typeof d === 'string' ? new Uint8Array(0) : d)),
-    onClose: (cb) => closeCbs.push(cb),
+    onData: (cb) => {
+      dataCbs.push(cb);
+      if (early) {
+        const pending = early;
+        early = null;
+        pending.forEach((d) => cb(d));
+      }
+    },
+    onClose: (cb) => {
+      // Late subscribers still hear about a close that already happened.
+      if (closed) setTimeout(() => cb(closeErr), 0);
+      else closeCbs.push(cb);
+    },
   };
 }
 
-export function openTls(host: string, port: number, timeoutMs: number): Promise<ByteStream> {
+export function openTls(host: string, port: number, timeoutMs: number, opts: TlsOptions = {}): Promise<ByteStream> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const options = {
@@ -46,6 +88,9 @@ export function openTls(host: string, port: number, timeoutMs: number): Promise<
       port,
       connectTimeout: timeoutMs,
       rejectUnauthorized: false,
+      // Read by our patch of react-native-tcp-socket (patches/), see TlsOptions.
+      ...(opts.sessionPort ? { sessionPort: opts.sessionPort, sessionHost: opts.sessionHost ?? host } : {}),
+      ...(opts.maxTls12 ? { maxTls12: true } : {}),
     } as any;
     const sock = TcpSocket.connectTLS(options, () => {
       if (settled) return;
@@ -100,3 +145,11 @@ export function openTcp(host: string, port: number, timeoutMs: number): Promise<
     });
   });
 }
+
+/** FTPS on the printer's SD card: control and data connections share one TLS session. */
+export const ftpsOpeners = {
+  openControl: (host: string, port: number, timeoutMs: number) =>
+    openTls(host, port, timeoutMs, { sessionPort: port, maxTls12: true }),
+  openData: (host: string, port: number, tls: boolean, timeoutMs: number) =>
+    tls ? openTls(host, port, timeoutMs, { sessionPort: 990, sessionHost: host, maxTls12: true }) : openTcp(host, port, timeoutMs),
+};

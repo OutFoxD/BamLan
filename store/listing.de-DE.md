@@ -30,9 +30,11 @@ WAS DU BEKOMMST
 • Mehrere Drucker gleichzeitig
 • Findet Drucker im Netzwerk von selbst, du tippst nur den Zugangscode ein
 • Druckermeldungen (HMS-Codes) mit Link zur Erklärung
+• Firmware-Updates im LAN-Modus: kopiert das Offline-Paket von Bambu Lab auf die microSD-Karte des Druckers
+• SD-Karten-Browser: Zeitraffer und Druckdateien öffnen, teilen oder löschen
 
 DATENSCHUTZ VON GRUND AUF
-BamLan hat keine Server und sammelt keine Daten. Die App spricht nur mit den Druckern, die du hinzufügst, direkt in deinem lokalen Netzwerk. Zugangscodes liegen im verschlüsselten Speicher deines Telefons.
+BamLan hat keine Server und sammelt keine Daten. Die App spricht mit den Druckern, die du hinzufügst, direkt in deinem lokalen Netzwerk, und geht nur ins Internet, wenn du Firmware von Bambu Lab holst. Zugangscodes liegen im verschlüsselten Speicher deines Telefons.
 
 FUNKTIONIERT MIT
 Bambu-Lab-Druckern im LAN-only-Modus, darunter X1, X1 Carbon, X1E, P1P, P1S, P2S, A1, A1 mini, H2D, H2S und H2C. Bei neuer Firmware zusätzlich den Entwicklermodus am Drucker einschalten, damit er Befehle von Apps wie dieser annimmt. Für die Kamera bei X1-, P2- und H2-Druckern „LAN Mode Liveview“ einschalten. Dein Telefon muss im selben Netzwerk sein wie der Drucker.

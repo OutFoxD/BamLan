@@ -81,10 +81,11 @@ export default function About() {
         <Panel style={styles.gap}>
           <Txt v="title">Privacy</Txt>
           <Txt v="body" color={C.muted}>
-            BamLan has no servers, no accounts, no analytics and no ads, and it collects no data about you. It only
-            talks to the printers you add, directly over your local network. The printers’ addresses and serial numbers
-            are stored on this phone; access codes are kept in the phone’s encrypted storage. Removing a printer or the
-            app deletes them.
+            BamLan has no servers, no accounts, no analytics and no ads, and it collects no data about you. It talks to
+            the printers you add, directly over your local network. It only goes online when you open a printer’s
+            Firmware screen: then it reads Bambu Lab’s wiki and download page for that model and, if you ask, downloads
+            the firmware from Bambu Lab. The printers’ addresses and serial numbers are stored on this phone; access
+            codes are kept in the phone’s encrypted storage. Removing a printer or the app deletes them.
           </Txt>
         </Panel>
 

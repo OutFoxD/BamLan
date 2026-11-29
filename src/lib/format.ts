@@ -54,3 +54,35 @@ export function connectionLine(snap: ConnSnapshot): string | null {
   if (snap.error) return snap.error;
   return null;
 }
+
+/** 1.2 MB, 340 KB, 2.1 GB. */
+export function formatBytes(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v < 10 && i > 0 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+
+/** "3 Nov 2026" from a YYYY-MM-DD string. */
+export function longDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** "Today 09:12", "27 Nov 18:42", or "2 Jan 2025" for older years. */
+export function fileDate(t: Date, now = new Date()): string {
+  const hh = String(t.getHours()).padStart(2, '0');
+  const mm = String(t.getMinutes()).padStart(2, '0');
+  const time = t.getHours() || t.getMinutes() ? ` ${hh}:${mm}` : '';
+  if (t.toDateString() === now.toDateString()) return `Today${time}`;
+  if (t.getFullYear() === now.getFullYear())
+    return t.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + time;
+  return t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}

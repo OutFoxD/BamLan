@@ -1,6 +1,7 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alerts } from '@/components/Alerts';
@@ -15,13 +16,15 @@ import { Temps } from '@/components/Temps';
 import { Toast, useToast } from '@/components/Toast';
 import { Btn, Dot, Txt } from '@/components/ui';
 import { cmd } from '@/lib/bambu/commands';
+import { compareVersions, firmwareKeyFor } from '@/lib/bambu/firmware';
 import { hold } from '@/lib/bambu/holds';
 import { modelInfo } from '@/lib/bambu/models';
 import { isActive } from '@/lib/bambu/state';
 import { activeTray } from '@/lib/format';
 import { useDiscovery } from '@/store/discovery';
+import { cacheKey, useKnownLatest } from '@/store/firmware';
 import { useLink, useSnapshot } from '@/store/printers';
-import { C, S, accentFor, themedStyles, useTheme } from '@/theme/tokens';
+import { C, R, S, accentFor, inkOn, themedStyles, useTheme } from '@/theme/tokens';
 
 export default function PrinterScreen() {
   useTheme();
@@ -34,6 +37,11 @@ export default function PrinterScreen() {
   const [refreshing, setRefreshing] = useState(false);
   // While the printer is unreachable, listen for it: if it moved to a new IP, the saved address is fixed.
   useDiscovery(snap.status === 'offline' && snap.errorKind === 'unreachable');
+  // From the last check on the Firmware screen: the printer screen itself never goes online.
+  const fwKey = link
+    ? firmwareKeyFor(link.config.model ?? snap.detectedModel ?? undefined, snap.printer?.productName)
+    : null;
+  const knownLatest = useKnownLatest(fwKey ? cacheKey(fwKey, link?.config.demo) : null);
 
   useFocusEffect(
     useCallback(() => {
@@ -63,6 +71,7 @@ export default function PrinterScreen() {
   const accent = accentFor(activeTray(p)?.color);
   const model = modelInfo(cfg.model ?? snap.detectedModel ?? undefined);
   const busy = !!p && isActive(p.state);
+  const fwUpdate = !!knownLatest && !!p?.firmware && compareVersions(knownLatest.version, p.firmware) > 0;
   const onSent = (ok: boolean) => {
     if (!ok) toast.show('Not connected. Command not sent.');
   };
@@ -141,14 +150,13 @@ export default function PrinterScreen() {
             <Section
               id="details"
               title="Printer details"
-              summary={p.firmware ? `Firmware ${p.firmware}` : cfg.host}
+              summary={fwUpdate ? 'Firmware update available' : p.firmware ? `Firmware ${p.firmware}` : cfg.host}
               initiallyOpen={false}
             >
               <View style={{ gap: S.s }}>
                 <Info label="Model" value={model.id === 'OTHER' ? p.productName || 'Unknown' : model.label} />
                 <Info label="IP address" value={cfg.host} />
                 <Info label="Serial" value={cfg.serial} />
-                {p.firmware ? <Info label="Firmware" value={p.firmware} /> : null}
                 {p.nozzleDiameter ? (
                   <Info
                     label="Nozzle"
@@ -156,6 +164,21 @@ export default function PrinterScreen() {
                   />
                 ) : null}
                 {p.wifi ? <Info label="Wi-Fi signal" value={p.wifi.replace('dBm', ' dBm')} /> : null}
+              </View>
+              <View>
+                <NavRow
+                  icon="chip"
+                  label="Firmware"
+                  value={p.firmware ?? 'Unknown'}
+                  badge={fwUpdate ? 'Update' : undefined}
+                  onPress={() => router.push({ pathname: '/firmware', params: { id: cfg.id } })}
+                />
+                <NavRow
+                  icon="sd"
+                  label="SD card"
+                  value={p.sdcard === false ? 'No card' : 'Files and timelapses'}
+                  onPress={() => router.push({ pathname: '/files', params: { id: cfg.id } })}
+                />
               </View>
             </Section>
           </>
@@ -184,9 +207,58 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
+function NavRow({
+  icon,
+  label,
+  value,
+  badge,
+  onPress,
+}: {
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  label: string;
+  value: string;
+  badge?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${value}${badge ? `, ${badge.toLowerCase()} available` : ''}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.nav, pressed && { backgroundColor: C.raised }]}
+    >
+      <MaterialCommunityIcons name={icon} size={22} color={C.muted} />
+      <Txt v="label" style={{ flex: 1 }}>
+        {label}
+      </Txt>
+      {badge ? (
+        <View style={[styles.badge, { backgroundColor: C.heat }]}>
+          <Txt v="small" color={inkOn(C.heat)}>
+            {badge}
+          </Txt>
+        </View>
+      ) : null}
+      <Txt v="small" color={C.muted} numberOfLines={1} style={{ flexShrink: 1 }}>
+        {value}
+      </Txt>
+      <MaterialCommunityIcons name="chevron-right" size={22} color={C.faint} />
+    </Pressable>
+  );
+}
+
 const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: C.base },
   sub: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   content: { paddingHorizontal: S.l, gap: S.m },
   info: { flexDirection: 'row', justifyContent: 'space-between', gap: S.l },
+  nav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.m,
+    minHeight: 48,
+    marginHorizontal: -S.s,
+    paddingHorizontal: S.s,
+    borderRadius: R.m,
+  },
+  badge: { paddingHorizontal: S.s, paddingVertical: 1, borderRadius: R.s },
 }));
