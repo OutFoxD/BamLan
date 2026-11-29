@@ -17,7 +17,7 @@ import { FtpError } from '@/lib/net/ftps';
 import { DEMO_FIRMWARE_BYTES } from '@/store/firmware';
 import { sdCardFor } from '@/store/sdcard';
 
-import { backgroundTransfer } from '../../modules/bamlan-transfer';
+import { background } from '../../modules/bamlan-background';
 
 const AWAKE_TAG = 'bamlan-firmware';
 /** Room to leave on the card beyond the package itself. */
@@ -78,11 +78,11 @@ export function startCopy(link: PrinterLink, release: Release) {
   };
   cancels.set(id, cancel);
   set(id, { step: 'download', bytes: 0, total: 0, version: release.version });
-  const notice = noticeFor(link.config.name, release.version);
+  const notice = noticeFor(id, link.config.name, release.version);
   void (async () => {
     // Android: a foreground service with a progress notification keeps the copy going when
     // the user switches apps (otherwise Android freezes BamLan and cuts its connections).
-    await backgroundTransfer.askForNotifications();
+    await background.askForNotifications();
     if (stopped) return set(id, IDLE);
     notice.begin();
     await copyToCard(link, release, (j) => {
@@ -98,14 +98,14 @@ export function startCopy(link: PrinterLink, release: Release) {
 /** Active copies share one foreground service; it stops when the last one ends. */
 let serviceUsers = 0;
 
-function noticeFor(printer: string, version: string) {
+function noticeFor(id: string, printer: string, version: string) {
   const title = `Copying firmware ${version} to ${printer}`;
   let last = 0;
   let begun = false;
   return {
     begin() {
       begun = true;
-      if (serviceUsers++ === 0 && !backgroundTransfer.start(title, 'Starting…'))
+      if (serviceUsers++ === 0 && !background.startService('transfer', title, 'Starting…'))
         dbg('firmware', 'background service refused: keep BamLan open during the copy');
     },
     show(j: Job) {
@@ -114,21 +114,27 @@ function noticeFor(printer: string, version: string) {
       if (j.step !== 'check' && now - last < 1000) return;
       last = now;
       if (j.step === 'download')
-        backgroundTransfer.update(title, 'Downloading from Bambu Lab', j.total ? (j.bytes / j.total) * 100 : -1);
-      else if (j.step === 'copy') backgroundTransfer.update(title, 'Copying to the SD card', (j.bytes / j.total) * 100);
-      else backgroundTransfer.update(title, 'Checking the copy', -1);
+        background.updateService('transfer', title, 'Downloading from Bambu Lab', j.total ? (j.bytes / j.total) * 100 : -1);
+      else if (j.step === 'copy') background.updateService('transfer', title, 'Copying to the SD card', (j.bytes / j.total) * 100);
+      else background.updateService('transfer', title, 'Checking the copy', -1);
     },
     end(j: Job) {
       if (!begun) return;
       begun = false;
-      if (--serviceUsers > 0) return;
+      if (--serviceUsers === 0) background.stopService('transfer');
       if (j.step === 'done')
-        backgroundTransfer.stop(
-          `Firmware ${version} is on ${printer}’s SD card`,
-          'On the printer: Settings > Firmware > Update from SD card.',
-        );
-      else if (j.step === 'error') backgroundTransfer.stop(`Firmware copy to ${printer} failed`, j.message);
-      else backgroundTransfer.stop();
+        background.post('transfers', `copy-${id}`, {
+          title: `Firmware ${version} is on ${printer}’s SD card`,
+          text: 'On the printer: Settings > Firmware > Update from SD card.',
+          url: `bamlan://firmware?id=${encodeURIComponent(id)}`,
+        });
+      else if (j.step === 'error')
+        background.post('transfers', `copy-${id}`, {
+          title: `Firmware copy to ${printer} failed`,
+          text: j.message,
+          url: `bamlan://firmware?id=${encodeURIComponent(id)}`,
+          error: true,
+        });
     },
   };
 }

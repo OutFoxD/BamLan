@@ -49,7 +49,9 @@ Expected rating: Everyone / PEGI 3 / USK 0.
 - COVID-19 contact tracing / status: **No**
 - Advertising ID: **No** (the app doesn't use it)
 - Exact alarms, special permissions: **none used**
-- Foreground services: **Data sync** (`FOREGROUND_SERVICE_DATA_SYNC`). Declaration text: "When the user taps Copy on the Firmware screen, BamLan downloads the official firmware package from Bambu Lab and copies it to the user's own 3D printer's SD card over the local network (about 300 MB, several minutes). A foreground service with a progress notification keeps this user-started transfer running if the user switches to another app. It stops as soon as the copy finishes, fails or is cancelled." Play asks for a short video: record tapping Copy, switching apps, and the progress notification.
+- Foreground services:
+  - **Data sync** (`FOREGROUND_SERVICE_DATA_SYNC`). Declaration: "When the user taps Copy on the Firmware screen, BamLan downloads the official firmware package from Bambu Lab and copies it to the user's own 3D printer's SD card over the local network (about 300 MB, several minutes). A foreground service with a progress notification keeps this user-started transfer running if the user switches to another app. It stops as soon as the copy finishes, fails or is cancelled." Video: tap Copy, switch apps, show the progress notification.
+  - **Connected device** (`FOREGROUND_SERVICE_CONNECTED_DEVICE`, with `CHANGE_WIFI_MULTICAST_STATE`). Declaration: "While the user's own 3D printer on the local network is printing, BamLan stays connected to it so it can notify the user when the print finishes, fails, pauses or needs attention. The service shows the print's progress in a notification, runs only while a print is active, and stops when it ends. Users can turn it off in Settings." Video: start a print, leave the app, show the progress notification and the "print finished" notification.
 
 ## Permissions the release build asks for
 
@@ -62,7 +64,8 @@ From the merged Android manifest (checked with `expo prebuild`):
 | `CHANGE_WIFI_MULTICAST_STATE` | Receiving printer announcements (multicast) |
 | `VIBRATE` | Haptic feedback |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | Keeps a user-started firmware copy to the printer running in the background |
-| `POST_NOTIFICATIONS` | The copy's progress notification (asked when the first copy starts; copies work without it) |
-| `WAKE_LOCK` | Keeps the phone from sleeping mid-copy (held only while a copy runs) |
+| `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Stays connected to a printing printer in the background, for print notifications |
+| `POST_NOTIFICATIONS` | Print notifications and progress (asked during a print or the first copy; optional) |
+| `WAKE_LOCK` | Keeps the phone from sleeping mid-copy or while watching a print (held only then) |
 
 Storage, overlay and microphone permissions that the toolchain adds by default are removed via `android.blockedPermissions` in `app.json`.

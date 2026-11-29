@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alerts } from '@/components/Alerts';
+import { NotifyPrompt } from '@/components/NotifyPrompt';
 import { Ams } from '@/components/Ams';
 import { CameraView } from '@/components/camera/CameraView';
 import { Fans, Jog, SpeedPicker } from '@/components/Controls';
@@ -24,6 +25,7 @@ import { activeTray } from '@/lib/format';
 import { useDiscovery } from '@/store/discovery';
 import { cacheKey, useKnownLatest } from '@/store/firmware';
 import { copySummary, useCopyJob } from '@/store/firmwareCopy';
+import { setViewing } from '@/store/printWatch';
 import { useLink, useSnapshot } from '@/store/printers';
 import { C, R, S, accentFor, inkOn, themedStyles, useTheme } from '@/theme/tokens';
 
@@ -49,8 +51,12 @@ export default function PrinterScreen() {
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
-      return () => setFocused(false);
-    }, []),
+      setViewing(id ?? null);
+      return () => {
+        setFocused(false);
+        setViewing(null);
+      };
+    }, [id]),
   );
 
   if (!link) {
@@ -136,6 +142,7 @@ export default function PrinterScreen() {
         />
 
         <Alerts snap={snap} />
+        {!cfg.demo ? <NotifyPrompt printing={busy} /> : null}
 
         {p ? (
           <>

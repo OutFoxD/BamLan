@@ -14,10 +14,13 @@ import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { loadAppearance } from '@/store/appearance';
+import { loadNotifySettings } from '@/store/notifySettings';
 import { printers } from '@/store/printers';
+import { startPrintWatch } from '@/store/printWatch';
 import { C, useTheme } from '@/theme/tokens';
 
 const appearance = loadAppearance();
+const notifySettings = loadNotifySettings();
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -36,8 +39,9 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    void Promise.all([printers.load(), appearance]).then(() => {
+    void Promise.all([printers.load(), appearance, notifySettings]).then(() => {
       printers.setActive(AppState.currentState !== 'background');
+      startPrintWatch();
       setReady(true);
     });
     const sub = AppState.addEventListener('change', (s) => {

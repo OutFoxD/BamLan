@@ -159,3 +159,15 @@ export async function share(f: LocalFile, mimeType: string): Promise<void> {
   if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing isn’t available on this phone.');
   await Sharing.shareAsync(f.uri, { mimeType, dialogTitle: f.name });
 }
+
+/**
+ * A file for a notification photo, in the cache. `bytes` given: written now; otherwise
+ * empty, for native code to fill. Returns its file:// uri. Old photos are replaced per key.
+ */
+export function snapshotFile(key: string, bytes?: Uint8Array): string {
+  const dir = folder('snapshots');
+  const file = new File(dir, `${key.replace(/[^\w.-]+/g, '_')}.jpg`);
+  if (file.exists) file.delete();
+  file.writeSync(bytes ?? new Uint8Array(0));
+  return file.uri;
+}

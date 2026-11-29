@@ -106,7 +106,22 @@ class PrinterStore {
   /** Connect while the app is in the foreground, disconnect in the background. */
   setActive(active: boolean) {
     this.active = active;
-    this.links.forEach((l) => (active ? l.start() : l.stop()));
+    this.links.forEach((l) => {
+      if (active) l.start();
+      else if (!this.keepInBackground(l.config.id)) l.stop();
+    });
+  }
+
+  get isActive() {
+    return this.active;
+  }
+
+  /** Printers that stay connected while the app is in the background (a print being watched). */
+  keepInBackground: (id: string) => boolean = () => false;
+
+  /** The app is in the background and printer `id` is no longer watched: disconnect it. */
+  release(id: string) {
+    if (!this.active) this.links.get(id)?.stop();
   }
 
   private syncLinks() {

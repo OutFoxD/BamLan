@@ -52,3 +52,7 @@ export async function openInApp(_f: LocalFile, _mimeType: string): Promise<boole
 export async function share(_f: LocalFile, _mimeType: string): Promise<void> {
   throw unsupported();
 }
+
+export function snapshotFile(_key: string, _bytes?: Uint8Array): string {
+  throw unsupported();
+}

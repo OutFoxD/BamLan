@@ -36,7 +36,7 @@ The app does not contact any other server on the internet.
 - **Network access:** to connect to your printers on your local network.
 - **Wi-Fi and network state, Wi-Fi multicast:** to find printers on your local network.
 - **Vibration:** for short haptic feedback when you tap controls.
-- **Notifications and background work:** while a firmware copy to your printer runs, a notification shows its progress and keeps the copy going if you switch apps. Nothing runs in the background otherwise.
+- **Notifications and background work:** while one of your printers prints, BamLan can stay connected to it in the background and notify you when the print finishes, fails, pauses or needs attention, with a photo from the printer's own camera. A firmware copy to your printer keeps going in the background the same way. Both show a notification while they run, talk only to your printer on your local network, and stop when the print or copy ends. Photos stay on your phone. You can turn this off in Settings.
 
 ## Data shared with third parties
 

@@ -1,0 +1,82 @@
+package expo.modules.bamlanbackground
+
+import android.content.Context
+import android.util.Base64
+import com.facebook.react.bridge.ReactContext
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+/**
+ * Background work for BamLan on Android: foreground services (a firmware copy, watching a
+ * print), print notifications, and a camera still for them.
+ */
+class BamlanBackgroundModule : Module() {
+  /** Services this module holds the JS keep-alive for. */
+  private val holding = mutableSetOf<Kind>()
+
+  override fun definition() = ModuleDefinition {
+    Name("BamlanBackground")
+
+    /** kind: "transfer" or "monitor". False if Android refused (the app wasn't in the foreground). */
+    Function("startService") { kind: String, title: String, text: String, url: String? ->
+      val k = kindOf(kind)
+      val ok = OngoingService.start(context, k, title, text, url)
+      if (ok) hold(k)
+      return@Function ok
+    }
+
+    /** progress: 0..100, -1 for "working on it", -2 for no bar. */
+    Function("updateService") { kind: String, title: String, text: String, progress: Int, url: String? ->
+      OngoingService.update(context, kindOf(kind), title, text, progress, url)
+    }
+
+    Function("stopService") { kind: String ->
+      val k = kindOf(kind)
+      OngoingService.stop(k)
+      release(k)
+    }
+
+    Function("isServiceRunning") { kind: String ->
+      return@Function OngoingService.isRunning(kindOf(kind))
+    }
+
+    /** channel: "events" or "transfers". */
+    Function("post") { channel: String, tag: String, title: String, text: String, imagePath: String?, url: String?, error: Boolean ->
+      Notifier.post(context, channel, tag, title, text, imagePath, url, error)
+    }
+
+    Function("cancel") { tag: String ->
+      Notifier.cancel(context, tag)
+    }
+
+    Function("notificationsEnabled") {
+      return@Function Notifier.enabled(context)
+    }
+
+    /** One H.264 keyframe (Annex-B, base64) to a JPEG file. */
+    AsyncFunction("keyframeToJpeg") { base64: String, outPath: String ->
+      return@AsyncFunction H264Snapshot.decode(Base64.decode(base64, Base64.DEFAULT), outPath)
+    }
+  }
+
+  private fun kindOf(kind: String) = if (kind == "transfer") Kind.TRANSFER else Kind.MONITOR
+
+  private fun hold(k: Kind) {
+    val rc = appContext.reactContext as? ReactContext ?: return
+    synchronized(holding) {
+      if (!holding.add(k)) return
+    }
+    KeepAlive.acquire(rc)
+  }
+
+  private fun release(k: Kind) {
+    val rc = appContext.reactContext as? ReactContext ?: return
+    synchronized(holding) {
+      if (!holding.remove(k)) return
+    }
+    KeepAlive.release(rc)
+  }
+
+  private val context: Context
+    get() = requireNotNull(appContext.reactContext) { "No React context" }
+}

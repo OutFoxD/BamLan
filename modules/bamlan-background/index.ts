@@ -1,0 +1,106 @@
+/**
+ * Background work on Android (see the Kotlin side): foreground services for a firmware
+ * copy and for watching prints, print notifications, and a camera still for them.
+ * On web and iOS there is no native module and these calls do nothing.
+ */
+import { requireOptionalNativeModule } from 'expo';
+import { AppRegistry, PermissionsAndroid, Platform } from 'react-native';
+
+type ServiceKind = 'transfer' | 'monitor';
+
+type Native = {
+  startService(kind: ServiceKind, title: string, text: string, url: string | null): boolean;
+  updateService(kind: ServiceKind, title: string, text: string, progress: number, url: string | null): void;
+  stopService(kind: ServiceKind): void;
+  isServiceRunning(kind: ServiceKind): boolean;
+  post(
+    channel: 'events' | 'transfers',
+    tag: string,
+    title: string,
+    text: string,
+    imagePath: string | null,
+    url: string | null,
+    error: boolean,
+  ): void;
+  cancel(tag: string): void;
+  notificationsEnabled(): boolean;
+  keyframeToJpeg(base64: string, outPath: string): Promise<boolean>;
+};
+
+const native = requireOptionalNativeModule<Native>('BamlanBackground');
+
+// While a service runs, this task keeps React Native's timers going in the background
+// (the native side starts and ends it; it never finishes on its own).
+if (native) AppRegistry.registerHeadlessTask('BamlanKeepAlive', () => () => new Promise<void>(() => {}));
+
+const quiet = <T>(fn: () => T, fallback: T): T => {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+};
+
+export const background = {
+  available: !!native,
+
+  notificationsEnabled(): boolean {
+    return quiet(() => native?.notificationsEnabled() ?? false, false);
+  },
+
+  /** Asks for notifications (Android 13+). Resolves with whether they're allowed now. */
+  async askForNotifications(): Promise<boolean> {
+    if (!native) return false;
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+      try {
+        await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+      } catch {
+        // not asked
+      }
+    }
+    return this.notificationsEnabled();
+  },
+
+  startService(kind: ServiceKind, title: string, text: string, url?: string): boolean {
+    return quiet(() => native?.startService(kind, title, text, url ?? null) ?? false, false);
+  },
+
+  /** `progress` 0..100, -1 while it can't be measured, -2 for no bar. */
+  updateService(kind: ServiceKind, title: string, text: string, progress: number, url?: string) {
+    quiet(() => native?.updateService(kind, title, text, Math.round(progress), url ?? null), undefined);
+  },
+
+  stopService(kind: ServiceKind) {
+    quiet(() => native?.stopService(kind), undefined);
+  },
+
+  isServiceRunning(kind: ServiceKind): boolean {
+    return quiet(() => native?.isServiceRunning(kind) ?? false, false);
+  },
+
+  /** A dismissable notification; the same tag replaces an earlier one. */
+  post(
+    channel: 'events' | 'transfers',
+    tag: string,
+    n: { title: string; text: string; imagePath?: string | null; url?: string; error?: boolean },
+  ) {
+    quiet(
+      () => native?.post(channel, tag, n.title, n.text, n.imagePath ?? null, n.url ?? null, !!n.error),
+      undefined,
+    );
+  },
+
+  cancel(tag: string) {
+    quiet(() => native?.cancel(tag), undefined);
+  },
+
+  /** Decodes one H.264 keyframe (Annex-B) into a JPEG at `outPath`. */
+  async keyframeToJpeg(base64: string, outPath: string): Promise<boolean> {
+    if (!native) return false;
+    try {
+      return await native.keyframeToJpeg(base64, outPath);
+    } catch {
+      return false;
+    }
+  },
+};
