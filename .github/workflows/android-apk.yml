@@ -1,0 +1,71 @@
+# Builds the preview APK on GitHub's machines instead of Expo's (eas build --local), so it
+# doesn't use the Expo plan's monthly builds. Same signing key as the Expo builds (downloaded
+# from Expo with EXPO_TOKEN), so it installs over the app already on the phone.
+#
+# Needs the repository secret EXPO_TOKEN (expo.dev > Account settings > Access tokens).
+# Run: Actions > Android APK > Run workflow. The APK ends up as a release "BamLan <version>".
+# Bump the version first (npm run bump), so each build has its own.
+name: Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      # Match Expo's build image for SDK 58 (JDK 17, NDK 27.1, Node 22).
+      NDK_VERSION: 27.1.12297006
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk/2[0-6]* || true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - run: npm ci
+
+      - name: Version
+        id: version
+        run: echo "version=$(node -p "require('./app.json').expo.version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          # Shown next to the version in the app (app.config.js).
+          EAS_BUILD_GIT_COMMIT_HASH: ${{ github.sha }}
+        run: >
+          npx eas-cli@latest build --platform android --profile preview --local --non-interactive
+          --output "bamlan-${{ steps.version.outputs.version }}.apk"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          gh release delete "v$V" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "v$V" "bamlan-$V.apk" --prerelease --target "$GITHUB_SHA" \
+            --title "BamLan $V" --notes "Preview build from commit ${GITHUB_SHA::7}. Built on GitHub Actions."
