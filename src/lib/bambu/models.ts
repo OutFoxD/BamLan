@@ -114,6 +114,23 @@ export function guessModelFromSerial(serial: string): PrinterModel | undefined {
   return prefixes.find(([p]) => s.startsWith(p))?.[1];
 }
 
+/**
+ * The model from the serial number's first three characters, for printers whose
+ * get_version reply has no product name (the A1 mini, for one).
+ */
+export function modelFromSerial(serial: string | undefined): PrinterModel | undefined {
+  const prefix: Record<string, PrinterModel> = {
+    '00M': 'X1C',
+    '00W': 'X1',
+    '03W': 'X1E',
+    '01S': 'P1P',
+    '01P': 'P1S',
+    '030': 'A1MINI',
+    '039': 'A1',
+  };
+  return prefix[(serial ?? '').trim().slice(0, 3).toUpperCase()];
+}
+
 /** Maps the "product_name" reported by get_version to our model id. */
 export function modelFromProductName(name: string | undefined): PrinterModel | undefined {
   if (!name) return undefined;

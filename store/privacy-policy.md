@@ -36,6 +36,7 @@ The app does not contact any other server on the internet.
 - **Network access:** to connect to your printers on your local network.
 - **Wi-Fi and network state, Wi-Fi multicast:** to find printers on your local network.
 - **Vibration:** for short haptic feedback when you tap controls.
+- **Notifications and background work:** while a firmware copy to your printer runs, a notification shows its progress and keeps the copy going if you switch apps. Nothing runs in the background otherwise.
 
 ## Data shared with third parties
 

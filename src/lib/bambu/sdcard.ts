@@ -172,6 +172,8 @@ export function sdErrorText(e: unknown): string {
     return e.message.endsWith('.') ? e.message : `${e.message}.`;
   }
   const msg = e instanceof Error ? e.message : String(e);
+  if (/broken pipe|connection reset|ECONNRESET|EPIPE|socket closed|software caused/i.test(msg))
+    return 'The connection to the printer broke off. Try again.';
   if (/can.t reach|refused|ECONNREFUSED|timed? ?out/i.test(msg))
     return 'Couldn’t reach the SD card. Is the printer on and the card in?';
   return msg || 'Something went wrong with the SD card.';

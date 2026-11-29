@@ -14,11 +14,19 @@ import {
   spoolNozzleTemp,
   unloadFilament,
 } from '../src/lib/bambu/commands';
-import { modelInfo } from '../src/lib/bambu/models';
+import { modelInfo, modelFromSerial } from '../src/lib/bambu/models';
 import { normalize } from '../src/lib/bambu/state';
 
 const tests: [string, () => Promise<void> | void][] = [];
 const test = (n: string, f: () => Promise<void> | void) => tests.push([n, f]);
+
+test('model from the serial prefix when get_version has no product name', () => {
+  assert.equal(modelFromSerial('0300ABC00000000'), 'A1MINI'); // dummy serials
+  assert.equal(modelFromSerial('00M00A000000000'), 'X1C');
+  assert.equal(modelFromSerial('01P00A000000000'), 'P1S');
+  assert.equal(modelFromSerial('XYZ'), undefined);
+  assert.equal(modelFromSerial(undefined), undefined);
+});
 
 test('A1 mini: part fan only, no chamber sensor, 80° bed, bed slinger', () => {
   const m = modelInfo('A1MINI');

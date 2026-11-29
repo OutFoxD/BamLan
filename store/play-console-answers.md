@@ -48,7 +48,8 @@ Expected rating: Everyone / PEGI 3 / USK 0.
 - News app: **No**
 - COVID-19 contact tracing / status: **No**
 - Advertising ID: **No** (the app doesn't use it)
-- Foreground services, exact alarms, special permissions: **none used**
+- Exact alarms, special permissions: **none used**
+- Foreground services: **Data sync** (`FOREGROUND_SERVICE_DATA_SYNC`). Declaration text: "When the user taps Copy on the Firmware screen, BamLan downloads the official firmware package from Bambu Lab and copies it to the user's own 3D printer's SD card over the local network (about 300 MB, several minutes). A foreground service with a progress notification keeps this user-started transfer running if the user switches to another app. It stops as soon as the copy finishes, fails or is cancelled." Play asks for a short video: record tapping Copy, switching apps, and the progress notification.
 
 ## Permissions the release build asks for
 
@@ -60,5 +61,8 @@ From the merged Android manifest (checked with `expo prebuild`):
 | `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` | Discovery socket setup |
 | `CHANGE_WIFI_MULTICAST_STATE` | Receiving printer announcements (multicast) |
 | `VIBRATE` | Haptic feedback |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | Keeps a user-started firmware copy to the printer running in the background |
+| `POST_NOTIFICATIONS` | The copy's progress notification (asked when the first copy starts; copies work without it) |
+| `WAKE_LOCK` | Keeps the phone from sleeping mid-copy (held only while a copy runs) |
 
 Storage, overlay and microphone permissions that the toolchain adds by default are removed via `android.blockedPermissions` in `app.json`.

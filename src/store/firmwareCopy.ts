@@ -17,6 +17,8 @@ import { FtpError } from '@/lib/net/ftps';
 import { DEMO_FIRMWARE_BYTES } from '@/store/firmware';
 import { sdCardFor } from '@/store/sdcard';
 
+import { backgroundTransfer } from '../../modules/bamlan-transfer';
+
 const AWAKE_TAG = 'bamlan-firmware';
 /** Room to leave on the card beyond the package itself. */
 const SPARE_BYTES = 16 * 1024 * 1024;
@@ -69,11 +71,66 @@ export function startCopy(link: PrinterLink, release: Release) {
   const id = link.config.id;
   if (isBusy(getCopyJob(id)) || !release.url) return;
   const ref: { current: (() => void) | null } = { current: null };
-  void copyToCard(link, release, (j) => set(id, j), ref).finally(() => {
+  let stopped = false;
+  const cancel = () => {
+    stopped = true;
+    ref.current?.();
+  };
+  cancels.set(id, cancel);
+  set(id, { step: 'download', bytes: 0, total: 0, version: release.version });
+  const notice = noticeFor(link.config.name, release.version);
+  void (async () => {
+    // Android: a foreground service with a progress notification keeps the copy going when
+    // the user switches apps (otherwise Android freezes BamLan and cuts its connections).
+    await backgroundTransfer.askForNotifications();
+    if (stopped) return set(id, IDLE);
+    notice.begin();
+    await copyToCard(link, release, (j) => {
+      set(id, j);
+      notice.show(j);
+    }, ref);
+  })().finally(() => {
+    notice.end(getCopyJob(id));
     if (cancels.get(id) === cancel) cancels.delete(id);
   });
-  const cancel = () => ref.current?.();
-  cancels.set(id, cancel);
+}
+
+/** Active copies share one foreground service; it stops when the last one ends. */
+let serviceUsers = 0;
+
+function noticeFor(printer: string, version: string) {
+  const title = `Copying firmware ${version} to ${printer}`;
+  let last = 0;
+  let begun = false;
+  return {
+    begin() {
+      begun = true;
+      if (serviceUsers++ === 0 && !backgroundTransfer.start(title, 'Starting…'))
+        dbg('firmware', 'background service refused: keep BamLan open during the copy');
+    },
+    show(j: Job) {
+      if (!begun || !isBusy(j)) return;
+      const now = Date.now();
+      if (j.step !== 'check' && now - last < 1000) return;
+      last = now;
+      if (j.step === 'download')
+        backgroundTransfer.update(title, 'Downloading from Bambu Lab', j.total ? (j.bytes / j.total) * 100 : -1);
+      else if (j.step === 'copy') backgroundTransfer.update(title, 'Copying to the SD card', (j.bytes / j.total) * 100);
+      else backgroundTransfer.update(title, 'Checking the copy', -1);
+    },
+    end(j: Job) {
+      if (!begun) return;
+      begun = false;
+      if (--serviceUsers > 0) return;
+      if (j.step === 'done')
+        backgroundTransfer.stop(
+          `Firmware ${version} is on ${printer}’s SD card`,
+          'On the printer: Settings > Firmware > Update from SD card.',
+        );
+      else if (j.step === 'error') backgroundTransfer.stop(`Firmware copy to ${printer} failed`, j.message);
+      else backgroundTransfer.stop();
+    },
+  };
 }
 
 export function cancelCopy(id: string) {
@@ -199,6 +256,8 @@ async function copyToCard(link: PrinterLink, release: Release, setJob: (j: Job) 
 
 function errorText(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
+  if (/broken pipe|connection reset|ECONNRESET|EPIPE|socket closed|software caused/i.test(msg))
+    return 'The connection to the printer broke off. Try again, and keep the printer on and in reach of the Wi-Fi.';
   if (/network|failed to connect|unable to resolve|timeout/i.test(msg))
     return 'The download didn’t get through. Is the phone online?';
   return msg.endsWith('.') ? msg : `${msg}.`;

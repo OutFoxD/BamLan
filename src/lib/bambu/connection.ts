@@ -7,7 +7,7 @@ import { TlsOpener, utf8Decode } from '../net/bytes';
 import { MqttClient, MqttError } from '../net/mqtt';
 import { Command, cmd } from './commands';
 import { DEFAULT_HOLD_MS, Hold } from './holds';
-import { modelFromProductName, PrinterModel } from './models';
+import { modelFromProductName, modelFromSerial, PrinterModel } from './models';
 import { mergeReport, normalize, PrinterStatus, RawReport } from './state';
 
 export type { Hold } from './holds';
@@ -267,7 +267,7 @@ export class PrinterConnection implements PrinterLink {
     if (msg?.info?.command === 'get_version') {
       this.version = msg;
       const product = msg.info.module?.find?.((m: any) => m?.name === 'ota')?.product_name;
-      const detected = modelFromProductName(product) ?? null;
+      const detected = modelFromProductName(product) ?? modelFromSerial(this.config.serial) ?? null;
       const modules = (msg.info.module ?? [])
         .map((m: any) => `${m?.name}${m?.product_name ? `="${m.product_name}"` : ''}${m?.hw_ver ? ` hw ${m.hw_ver}` : ''}`)
         .join(', ');
