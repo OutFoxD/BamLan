@@ -13,3 +13,8 @@ android {
     versionName "1.0.0"
   }
 }
+
+dependencies {
+  // HeadlessJsTaskContext, for keeping JS timers running while a service runs (KeepAlive.kt).
+  implementation 'com.facebook.react:react-android'
+}
