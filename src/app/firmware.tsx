@@ -121,7 +121,7 @@ function Firmware({ link }: { link: PrinterLink }) {
       clearTimeout(timer);
       ac.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `update` only calls setState
+     
   }, [key, demo, attempt]);
 
   const onCatalog = (r: CatalogResult) => {

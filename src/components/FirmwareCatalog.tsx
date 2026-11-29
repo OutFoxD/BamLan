@@ -31,7 +31,7 @@ export function FirmwareCatalog({ fwKey, onResult }: { fwKey: FirmwareKey; onRes
   useEffect(() => {
     const t = setTimeout(() => finish({ error: 'Bambu Lab’s download page took too long' }), TIMEOUT_MS);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, []);
 
   const script = useMemo(() => catalogScript(fwKey), [fwKey]);

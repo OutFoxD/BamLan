@@ -151,7 +151,7 @@ function Files({ link, dir }: { link: PrinterLink; dir: string }) {
             <Txt v="small" color={C.muted} style={styles.note}>
               The demo printer’s card is made up: browsing and deleting work, but no real files move.
             </Txt>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           noCard ? (
@@ -176,7 +176,7 @@ function Files({ link, dir }: { link: PrinterLink; dir: string }) {
             <Txt v="small" color={C.muted} style={styles.footer}>
               {formatBytes(free)} free
             </Txt>
-          ) : null
+          ) : undefined
         }
       />
       {open ? (

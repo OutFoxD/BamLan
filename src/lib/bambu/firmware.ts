@@ -239,7 +239,7 @@ export function fileNameFromUrl(url: string): string | null {
   } catch {
     // keep it encoded
   }
-  // eslint-disable-next-line no-control-regex
+   
   name = name.replace(/[\\/\u0000-\u001f]/g, '').trim();
   return name && name !== '.' && name !== '..' ? name : null;
 }
