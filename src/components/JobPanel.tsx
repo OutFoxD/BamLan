@@ -7,7 +7,7 @@ import type { ConnSnapshot, PrinterLink } from '@/lib/bambu/connection';
 import { Hold, hold } from '@/lib/bambu/holds';
 import { restartDemo } from '@/lib/bambu/demo';
 import { isActive } from '@/lib/bambu/state';
-import { activeTray, clockIn, duration, jobColor, STATE_LABEL } from '@/lib/format';
+import { activeTray, clockIn, duration, jobColor, progressColor, STATE_LABEL } from '@/lib/format';
 import { printErrorText } from '@/lib/bambu/messages';
 import { C, S, inkOn, themedStyles } from '@/theme/tokens';
 import { BuildColumn } from './BuildColumn';
@@ -59,7 +59,7 @@ export function JobPanel({
   return (
     <Panel style={styles.panel}>
       <View style={styles.row}>
-        <BuildColumn progress={p.progress} color={color} live={live} />
+        <BuildColumn progress={p.progress} color={progressColor(snap)} live={live} />
         <View style={styles.info}>
           <View style={[styles.state, { backgroundColor: color }]}>
             <Txt v="small" color={inkOn(color)} style={styles.stateText}>

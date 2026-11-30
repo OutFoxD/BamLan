@@ -37,6 +37,15 @@ export function activeTray(p: PrinterStatus | null): Tray | null {
   return null;
 }
 
+/**
+ * The colour of the filament being printed (for the progress column), whatever the
+ * accent setting; the job's state colour if the printer doesn't say.
+ */
+export function progressColor(snap: ConnSnapshot): string {
+  const c = activeTray(snap.printer)?.color;
+  return c && /^#[0-9A-Fa-f]{6}$/.test(c) ? c : jobColor(snap);
+}
+
 /** Colour that represents the job right now. */
 export function jobColor(snap: ConnSnapshot): string {
   const p = snap.printer;

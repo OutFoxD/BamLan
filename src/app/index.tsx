@@ -10,7 +10,7 @@ import { Header, IconButton } from '@/components/Header';
 import { Btn, Dot, Txt } from '@/components/ui';
 import type { PrinterConfig } from '@/lib/bambu/connection';
 import { isActive } from '@/lib/bambu/state';
-import { duration, jobColor, STATE_LABEL } from '@/lib/format';
+import { duration, jobColor, progressColor, STATE_LABEL } from '@/lib/format';
 import type { FoundPrinter } from '@/lib/discovery/ssdp';
 import { useDiscovery } from '@/store/discovery';
 import { copySummary, useCopyJob } from '@/store/firmwareCopy';
@@ -101,7 +101,7 @@ function PrinterRow({ config }: { config: PrinterConfig }) {
     >
       <BuildColumn
         progress={online && p.state !== 'idle' ? p.progress : 0}
-        color={color}
+        color={progressColor(snap)}
         layers={12}
         width={30}
         height={60}

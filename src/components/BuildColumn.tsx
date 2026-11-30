@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Animated, Easing, View } from 'react-native';
 
-import { C, themedStyles } from '@/theme/tokens';
+import { C, needsEdge, themedStyles } from '@/theme/tokens';
 
 /**
  * Job progress drawn as a stack of layers, filled bottom-up in the colour of
@@ -22,6 +22,7 @@ export function BuildColumn({
   height?: number;
   live?: boolean;
 }) {
+  const edge = needsEdge(color);
   const filled = Math.round((Math.max(0, Math.min(100, progress)) / 100) * layers);
   const gap = 2;
   const layerH = (height - gap * (layers - 1)) / layers;
@@ -65,6 +66,8 @@ export function BuildColumn({
             marginHorizontal: inset,
             backgroundColor: isFilled || isTop ? color : C.line,
           },
+          // Dark filament (black, navy) would vanish on the dark background: outline it.
+          (isFilled || isTop) && edge && styles.edge,
         ];
         return isTop ? <Animated.View key={i} style={[style, { opacity: pulse }]} /> : <View key={i} style={style} />;
       })}
@@ -76,6 +79,7 @@ export function BuildColumn({
 const styles = themedStyles(() => ({
   col: { justifyContent: 'flex-end', alignItems: 'stretch', paddingBottom: 6 },
   layer: { borderRadius: 1.5 },
+  edge: { borderWidth: 1, borderColor: C.muted },
   plate: {
     position: 'absolute',
     bottom: 0,
