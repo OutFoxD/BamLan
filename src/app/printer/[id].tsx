@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alerts } from '@/components/Alerts';
+import { ConnectionBanner } from '@/components/ConnectionBanner';
 import { NotifyPrompt } from '@/components/NotifyPrompt';
 import { Ams } from '@/components/Ams';
 import { CameraView } from '@/components/camera/CameraView';
@@ -91,8 +92,10 @@ export default function PrinterScreen() {
       ? 'Connected'
       : 'Waiting for data'
     : snap.status === 'connecting'
-      ? 'Connecting…'
-      : 'Offline';
+      ? p
+        ? 'Reconnecting…'
+        : 'Connecting…'
+      : 'Not connected';
 
   return (
     <View style={styles.screen}>
@@ -131,10 +134,13 @@ export default function PrinterScreen() {
           />
         }
       >
+        <ConnectionBanner snap={snap} onRetry={() => link.reconnectNow()} />
+
         <CameraView
           config={cfg}
           detectedModel={snap.detectedModel}
           active={focused}
+          connected={online}
           light={p?.light ?? null}
           onToggleLight={
             p?.light == null ? undefined : () => onSent(link.send(cmd.light(!p.light), hold.light(!p.light)))
@@ -145,7 +151,8 @@ export default function PrinterScreen() {
         {!cfg.demo ? <NotifyPrompt printing={busy} /> : null}
 
         {p ? (
-          <>
+          // Not connected: the last known state, greyed out and not tappable.
+          <View style={[styles.panels, !online && styles.stale]} pointerEvents={online ? 'auto' : 'none'}>
             <JobPanel link={link} snap={snap} onSent={onSent} />
             <Temps link={link} p={p} model={model} onSent={onSent} />
             {/* While a job runs: tune it. Otherwise: get ready for the next one. */}
@@ -191,7 +198,7 @@ export default function PrinterScreen() {
                 />
               </View>
             </Section>
-          </>
+          </View>
         ) : !online && snap.status !== 'connecting' ? (
           <Btn
             label="Check printer settings"
@@ -260,6 +267,8 @@ const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: C.base },
   sub: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   content: { paddingHorizontal: S.l, gap: S.m },
+  panels: { gap: S.m },
+  stale: { opacity: 0.4 },
   info: { flexDirection: 'row', justifyContent: 'space-between', gap: S.l },
   nav: {
     flexDirection: 'row',

@@ -5,30 +5,15 @@ import { Pressable, View } from 'react-native';
 import type { ConnSnapshot } from '@/lib/bambu/connection';
 import { hmsLevel, hmsText } from '@/lib/bambu/messages';
 import type { PrinterModel } from '@/lib/bambu/models';
-import { connectionLine } from '@/lib/format';
 import { C, R, S, themedStyles } from '@/theme/tokens';
 import { Txt } from './ui';
 
-/** Connection problems and the printer's HMS messages. */
+/** The printer's HMS messages (connection problems: ConnectionBanner). */
 export function Alerts({ snap, model }: { snap: ConnSnapshot; model?: PrinterModel | null }) {
-  const line = connectionLine(snap);
   const hms = snap.printer?.hms ?? [];
-  if (!line && !hms.length) return null;
-  const bad = snap.status === 'offline' || snap.errorKind === 'nodata';
+  if (!hms.length) return null;
   return (
     <View style={{ gap: S.s }}>
-      {line ? (
-        <View style={[styles.box, bad && styles.bad]}>
-          <MaterialCommunityIcons
-            name={bad ? 'lan-disconnect' : 'lan-pending'}
-            size={18}
-            color={bad ? C.danger : C.muted}
-          />
-          <Txt v="small" style={{ flex: 1 }}>
-            {line}
-          </Txt>
-        </View>
-      ) : null}
       {hms.map((h) => {
         const info = hmsLevel(h.code) === 4;
         return (

@@ -37,6 +37,8 @@ export interface ConnSnapshot {
   printer: PrinterStatus | null;
   lastUpdate: number | null;
   detectedModel: PrinterModel | null;
+  /** When the next connection attempt starts, while waiting between attempts. */
+  retryAt: number | null;
 }
 
 export interface PrinterLink {
@@ -51,6 +53,8 @@ export interface PrinterLink {
    */
   send(command: Command, hold?: Hold | Hold[]): boolean;
   refresh(): void;
+  /** Not connected: try again now instead of waiting for the next attempt. */
+  reconnectNow(): void;
 }
 
 const BACKOFF_MS = [1000, 2000, 4000, 8000, 15000, 30000];
@@ -66,8 +70,11 @@ export class PrinterConnection implements PrinterLink {
     printer: null,
     lastUpdate: null,
     detectedModel: null,
+    retryAt: null,
   };
   private raw: RawReport = {};
+  /** Last time the printer answered: tells "busy" from "not on this network". */
+  private lastHeard = 0;
   private version: RawReport | undefined;
   private reported: PrinterStatus | null = null;
   private holds = new Map<string, Hold & { until: number }>();
@@ -128,7 +135,7 @@ export class PrinterConnection implements PrinterLink {
     this.holds.clear();
     this.client?.end();
     this.client = null;
-    this.set({ status: 'idle' });
+    this.set({ status: 'idle', retryAt: null });
   }
 
   send(command: Command, hold?: Hold | Hold[]): boolean {
@@ -167,18 +174,30 @@ export class PrinterConnection implements PrinterLink {
     this.send(cmd.pushAll());
   }
 
+  reconnectNow() {
+    if (!this.running) return this.start();
+    if (this.snap.status === 'online' || this.snap.status === 'connecting') return;
+    dbg('mqtt', `${this.config.name}: trying again now`);
+    clearTimeout(this.retryTimer);
+    this.attempt = 0;
+    void this.connectOnce();
+  }
+
   private scheduleRetry(kind: ConnErrorKind) {
     if (!this.running) return;
     clearTimeout(this.retryTimer);
     const base = BACKOFF_MS[Math.min(this.attempt, BACKOFF_MS.length - 1)];
     const delay = kind === 'auth' ? 30000 : base;
     this.attempt++;
+    this.set({ retryAt: Date.now() + delay });
     this.retryTimer = setTimeout(() => void this.connectOnce(), delay);
   }
 
   private fail(kind: ConnErrorKind, message: string) {
     this.set({ status: 'offline', errorKind: kind, error: message });
     this.scheduleRetry(kind);
+    if (this.snap.retryAt)
+      dbg('mqtt', `${this.config.name}: next try in ${Math.round((this.snap.retryAt - Date.now()) / 1000)} s`);
   }
 
   private async connectOnce() {
@@ -186,15 +205,25 @@ export class PrinterConnection implements PrinterLink {
     const gen = ++this.generation;
     const { host, serial, accessCode } = this.config;
     dbg('mqtt', `${this.config.name}: connecting to ${host.trim()}:8883 (attempt ${this.attempt + 1}, model ${this.config.model ?? 'auto'})`);
-    this.set({ status: 'connecting' });
+    this.set({ status: 'connecting', retryAt: null });
 
     let stream;
     try {
-      stream = await this.openTls(host.trim(), 8883, 6000);
+      // A busy printer can take several seconds for the TLS handshake.
+      stream = await this.openTls(host.trim(), 8883, 10000);
     } catch (e) {
       if (gen !== this.generation) return;
-      dbg('mqtt', `${this.config.name}: TLS to the printer failed: ${describeError(e)}`);
-      this.fail('unreachable', `Can't reach ${host}. Same Wi-Fi? LAN mode on?`);
+      const why = describeError(e);
+      dbg('mqtt', `${this.config.name}: TLS to the printer failed: ${why}`);
+      const recently = Date.now() - this.lastHeard < 15 * 60_000;
+      this.fail(
+        'unreachable',
+        /refused|ECONNREFUSED/i.test(why)
+          ? `${host.trim()} refused the connection. Is LAN mode on?`
+          : recently
+            ? 'The printer stopped answering. It may be busy, or too many apps are connected to it (Bambu Studio, Bambu Handy).'
+            : `Can't reach ${host.trim()}. Same Wi-Fi? LAN mode on?`,
+      );
       return;
     }
     if (gen !== this.generation) {
@@ -240,6 +269,7 @@ export class PrinterConnection implements PrinterLink {
     });
 
     this.attempt = 0;
+    this.lastHeard = Date.now();
     dbg('mqtt', `${this.config.name}: online`);
     this.set({ status: 'online', error: null, errorKind: null });
     client.publish(this.requestTopic, JSON.stringify(cmd.pushAll()));
@@ -276,6 +306,7 @@ export class PrinterConnection implements PrinterLink {
       this.publishPrinter({ detectedModel: detected });
       return;
     }
+    this.lastHeard = Date.now();
     if (!msg?.print || typeof msg.print !== 'object') return;
     // Command acks (e.g. {"print":{"command":"gcode_line","result":"success"}}) carry no status.
     if (msg.print.command && msg.print.command !== 'push_status') return;

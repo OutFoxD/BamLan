@@ -10,7 +10,7 @@ import { openTcp, openTls } from '@/lib/net/tls';
 const open: StreamOpener = (host, port, tls, timeoutMs) =>
   tls ? openTls(host, port, timeoutMs) : openTcp(host, port, timeoutMs);
 
-// Frames in flight between JS and the WebView before we skip to the next keyframe.
+// Frames in flight between JS and the WebView before we drop frames until it catches up.
 const MAX_IN_FLIGHT = 20;
 
 /**
@@ -44,7 +44,13 @@ export function H264Camera({
     rtsp.current = startRtsp(url, open, {
       onInfo: (info) => web.current?.postMessage('C' + info.codec),
       onFrame: (au) => {
-        if (sent.current - received.current > MAX_IN_FLIGHT) needKey.current = true;
+        // The decoder is behind (or paused, as when the app is in the background): drop every
+        // frame, keyframes too, until it catches up. Queued keyframes would later play as a
+        // fast-forward of the minutes missed.
+        if (sent.current - received.current > MAX_IN_FLIGHT) {
+          needKey.current = true;
+          return;
+        }
         if (needKey.current && !au.key) return;
         needKey.current = false;
         sent.current++;

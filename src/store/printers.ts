@@ -107,8 +107,11 @@ class PrinterStore {
   setActive(active: boolean) {
     this.active = active;
     this.links.forEach((l) => {
-      if (active) l.start();
-      else if (!this.keepInBackground(l.config.id)) l.stop();
+      if (active) {
+        // Back on screen: a link kept in the background may be waiting for its next attempt.
+        l.start();
+        l.reconnectNow();
+      } else if (!this.keepInBackground(l.config.id)) l.stop();
     });
   }
 
@@ -151,6 +154,7 @@ const idle: ConnSnapshot = {
   printer: null,
   lastUpdate: null,
   detectedModel: null,
+  retryAt: null,
 };
 const noop = () => () => {};
 const getIdle = () => idle;

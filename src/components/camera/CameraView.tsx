@@ -5,6 +5,7 @@ import { Modal, StatusBar, View } from 'react-native';
 
 import type { PrinterConfig } from '@/lib/bambu/connection';
 import { modelInfo, PrinterModel } from '@/lib/bambu/models';
+import { useAppActive } from '@/lib/useAppActive';
 import { C, themedStyles } from '@/theme/tokens';
 import { CameraFrame } from './CameraFrame';
 import { CameraStrip } from './CameraStrip';
@@ -16,17 +17,24 @@ type StreamState = { playing: boolean; error: string | null };
 export function CameraView({
   config,
   detectedModel,
-  active,
+  active: visible,
+  connected,
   light,
   onToggleLight,
 }: {
   config: PrinterConfig;
   detectedModel: PrinterModel | null;
+  /** The screen is showing. */
   active: boolean;
+  /** The printer connection is up: the video runs only then, so it never contradicts it. */
+  connected: boolean;
   light: boolean | null;
   onToggleLight?: () => void;
 }) {
   const [full, setFull] = useState(false);
+  // Off in the background: frames arriving then would pile up and play back fast-forward.
+  const appActive = useAppActive();
+  const active = visible && appActive && connected;
   const model = modelInfo(config.model ?? detectedModel ?? undefined);
   // Stream state belongs to one particular stream; a new key starts fresh.
   const streamKey = `${config.id}|${config.host}|${config.accessCode}|${config.cameraMode}|${config.cameraUrl}|${active}|${full}`;
@@ -78,7 +86,13 @@ export function CameraView({
     model.camera === 'rtsp' && !custom && /reach|closed|answer/.test(state.error ?? '')
       ? ' Is LAN Mode Liveview on?'
       : '';
-  const message = off ?? (state.error ? state.error.replace(/\.$/, '') + '.' + hint : null);
+  const message =
+    off ??
+    (!connected
+      ? 'The video comes back with the connection.'
+      : state.error
+        ? state.error.replace(/\.$/, '') + '.' + hint
+        : null);
   const loading = !off && active && !state.playing && !state.error;
 
   // No picture to show: a slim strip keeps the light switch without a big black box.

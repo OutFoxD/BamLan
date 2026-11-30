@@ -363,6 +363,30 @@ test('reconnects after the printer drops the connection', async () => {
   }
 });
 
+test('not connected: next try time, "try now" connects at once, refused vs not answering', async () => {
+  const printer = await fakePrinter();
+  let failNext = 1;
+  const real = nodeOpener(printer.port);
+  const opener = (host: string, port: number, timeoutMs: number) => {
+    if (failNext-- > 0) return Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1:8883'));
+    return real(host, port, timeoutMs);
+  };
+  const conn = new PrinterConnection(config(), opener);
+  try {
+    conn.start();
+    const off = await waitFor(() => conn.getSnapshot().status === 'offline' && conn.getSnapshot(), 3000, 'offline');
+    assert.match(off.error!, /refused the connection/);
+    assert.ok(off.retryAt && off.retryAt > Date.now(), 'says when the next try is');
+    conn.reconnectNow();
+    const on = await waitFor(() => conn.getSnapshot().status === 'online' && conn.getSnapshot(), 3000, 'online');
+    assert.equal(on.retryAt, null);
+    assert.equal(on.error, null);
+  } finally {
+    conn.stop();
+    await printer.close();
+  }
+});
+
 test('wrong serial → no-data hint', async () => {
   const printer = await fakePrinter();
   const conn = new PrinterConnection(config({ serial: '00M000000000000' }), nodeOpener(printer.port));

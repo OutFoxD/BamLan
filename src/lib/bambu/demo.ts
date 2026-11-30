@@ -28,6 +28,7 @@ export class DemoLink implements PrinterLink {
       printer: status === 'online' ? normalize(this.raw, this.version) : (this.snap?.printer ?? null),
       lastUpdate: status === 'online' ? Date.now() : null,
       detectedModel: 'X1C',
+      retryAt: null,
     };
   }
 
@@ -48,6 +49,10 @@ export class DemoLink implements PrinterLink {
   private patch(print: Record<string, unknown>) {
     this.raw = mergeReport(this.raw, { print });
     this.emit();
+  }
+
+  reconnectNow() {
+    this.start();
   }
 
   start() {
