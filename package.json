@@ -64,5 +64,6 @@
     "printer-messages": "node scripts/printer-messages.mjs",
     "bump": "node scripts/bump-version.mjs"
   },
+  "license": "PolyForm-Noncommercial-1.0.0",
   "private": true
 }

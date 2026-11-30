@@ -170,7 +170,7 @@ export default function EditPrinter() {
                 <Input
                   value={host}
                   onChangeText={setHost}
-                  placeholder="192.168.178.30"
+                  placeholder="192.168.1.50"
                   keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad'}
                   autoCapitalize="none"
                   autoCorrect={false}

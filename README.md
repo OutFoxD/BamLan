@@ -2,13 +2,14 @@
 
 A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks to the printer directly over your Wi-Fi: no cloud, no account.
 
-- Live status: progress, layers, time left and ETA, current step, errors (HMS codes link to the Bambu wiki)
+- Live status: progress, layers, time left and ETA, current step, and printer errors in Bambu's own words (HMS messages link to the Bambu wiki)
 - Camera: X1 / P2 / H2 (RTSPS, hardware-decoded) and P1 / A1 (JPEG stream), with full screen
 - Controls: pause, resume, stop, chamber light, speed profile, nozzle and bed temperature, fans, jog and home, extrude and retract
 - AMS: spool colours, material, remaining filament, humidity
 - Finds printers on your Wi-Fi by itself (you only type the access code), and follows them when their IP changes
 - Firmware updates in LAN mode: checks Bambu Lab for the newest version and copies the offline package to the printer's microSD card (X1, X1E, P1, A1 series), then you start the update on the printer
 - SD card browser: timelapses and print files, open, share or delete them
+- Notifications (Android): print finished with a camera photo, failed or stopped, paused with the reason, the printer needs attention, lost connection, first layer done. While a print runs, BamLan stays connected in the background and shows the progress in a notification.
 - Several printers at once, plus a built-in demo printer
 
 Built with Expo SDK 58, Expo Router and TypeScript.
@@ -39,7 +40,7 @@ npx expo run:android
 npm start
 ```
 
-A standalone APK that doesn't need the dev server: `npx eas-cli@latest build -p android --profile preview`.
+A standalone APK that doesn't need the dev server: `npx eas-cli@latest build -p android --profile preview`, or run the **Android APK** workflow on GitHub Actions (`.github/workflows/android-apk.yml`, needs an `EXPO_TOKEN` secret), which publishes the APK as a release. Run `npm run bump` first so each build has its own version.
 
 `npm run web` opens a browser preview that only runs the demo printer, since browsers have no raw sockets either.
 
@@ -94,7 +95,7 @@ npm run test:ftps       # FTPS client against vsftpd set up like a printer (need
 
 - Reprint from SD card (the FTPS client is there now; starting a print from a file is not)
 - Firmware for H2 printers: they update from a USB stick, which the app can't write to. The Firmware screen links to the download instead.
-- Notification when a print finishes (needs a background task or foreground service)
+- Notifications for prints started while BamLan is closed (it only keeps watching printers that were already printing when you left the app)
 - Second nozzle on the H2D, AMS slot controls (load, unload, edit filament)
 - iOS builds but is untested. Discovery on iOS also needs Apple's multicast networking entitlement.
 - Android builds are 64-bit ARM only (`expo-build-properties` → `buildArchs`), which covers current phones but not old 32-bit ones or x86 emulators.
@@ -116,3 +117,10 @@ npm run test:ftps       # FTPS client against vsftpd set up like a printer (need
 BamLan is an independent project. It is not made, endorsed, sponsored or supported by Bambu Lab. "Bambu Lab" and the printer model names are trademarks of their owner and are used only to describe compatibility. The app is provided as is, without warranty.
 
 Protocol details are thanks to the community reverse-engineering in [ha-bambulab](https://github.com/greghesp/ha-bambulab) and [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI).
+
+## License
+
+BamLan is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You can use, change and share it for any noncommercial purpose: personal and hobby use, research, teaching, and use by charities, schools and public institutions. Selling it, or using it in a commercial product or service, needs permission from [protofox.at](https://protofox.at).
+
+Parts that come from others keep their own licenses: the npm packages (listed with their licenses on the app's About screen), the patch to `react-native-tcp-socket` (MIT, like the package), and the printer message texts in `src/generated/printerMessages.json`, Bambu Lab's texts as collected by ha-bambulab (MIT).
+

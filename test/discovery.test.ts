@@ -79,7 +79,7 @@ test('finds printers by announcement and by M-SEARCH reply, forgets silent ones'
   const printerPort = printer.address().port;
   printer.on('message', (msg, rinfo) => {
     searches.push(msg.toString());
-    if (msg.toString().startsWith('M-SEARCH')) printer.send(OK_X1C('192.168.178.30', '00M00A123456789'), rinfo.port, rinfo.address);
+    if (msg.toString().startsWith('M-SEARCH')) printer.send(OK_X1C('192.168.1.50', '00M00A123456789'), rinfo.port, rinfo.address);
   });
 
   const disco = new Discovery(() => dgram.createSocket({ type: 'udp4', reuseAddr: true }) as unknown as DatagramSocket, {

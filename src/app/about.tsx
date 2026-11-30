@@ -70,6 +70,19 @@ export default function About() {
               ha-bambulab (MIT)
             </Txt>
           </Pressable>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Source code on GitHub, PolyForm Noncommercial license. Opens the project"
+            onPress={() => void Linking.openURL('https://github.com/OutFoxD/BamLan')}
+            style={({ pressed }) => [styles.credit, pressed && { opacity: 0.6 }]}
+          >
+            <Txt v="small" color={C.muted}>
+              Source code, free for noncommercial use
+            </Txt>
+            <Txt v="label" color={C.plate}>
+              github.com/OutFoxD/BamLan
+            </Txt>
+          </Pressable>
         </Panel>
 
         <Panel style={styles.gap}>
