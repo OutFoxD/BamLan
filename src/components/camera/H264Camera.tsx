@@ -4,6 +4,7 @@ import { WebView, WebViewMessageEvent } from 'react-native-webview';
 
 import { DECODER_HTML } from '@/lib/camera/decoderHtml';
 import { RtspHandle, startRtsp, StreamOpener } from '@/lib/camera/rtsp';
+import { registerStill } from '@/lib/camera/stills';
 import { toBase64 } from '@/lib/net/bytes';
 import { openTcp, openTls } from '@/lib/net/tls';
 
@@ -19,9 +20,12 @@ const MAX_IN_FLIGHT = 20;
  */
 export function H264Camera({
   url,
+  stillKey,
   onState,
 }: {
   url: string;
+  /** Printer id: while playing, its current picture can be requested (`liveStill`). */
+  stillKey?: string;
   onState: (s: { playing: boolean; error: string | null }) => void;
 }) {
   // WebView's default generic (undefined) collapses its props to `never`; `object` fixes that.
@@ -33,6 +37,24 @@ export function H264Camera({
   const needKey = useRef(true);
   const playing = useRef(false);
   const alive = useRef(true);
+  const stills = useRef<((d: string | null) => void)[]>([]);
+  useEffect(() => {
+    if (!stillKey) return;
+    return registerStill(
+      stillKey,
+      () =>
+        new Promise((resolve) => {
+          if (!playing.current) return resolve(null);
+          stills.current.push(resolve);
+          web.current?.postMessage('S');
+          setTimeout(() => {
+            const i = stills.current.indexOf(resolve);
+            if (i >= 0) stills.current.splice(i, 1);
+            resolve(null);
+          }, 3000);
+        }),
+    );
+  }, [stillKey]);
 
   const report = (s: { playing: boolean; error: string | null }) => {
     if (alive.current) onState(s);
@@ -91,6 +113,8 @@ export function H264Camera({
         playing.current = true;
         report({ playing: true, error: null });
       }
+    } else if (m.t === 'still') {
+      stills.current.splice(0).forEach((r) => r(typeof m.d === 'string' ? m.d : null));
     } else if (m.t === 'error') {
       report({ playing: false, error: m.m });
     }

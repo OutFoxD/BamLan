@@ -132,6 +132,13 @@ export class DemoLink implements PrinterLink {
       });
     } else if (c.print?.command === 'gcode_line') {
       this.applyGcode(String(c.print.param));
+    } else if (c.print?.command === 'ams_filament_setting') {
+      const color = String(c.print.tray_color);
+      if (Number(c.print.ams_id) === 255) this.patch({ vt_tray: { tray_color: color } });
+      else
+        this.patch({
+          ams: { ams: [{ id: String(c.print.ams_id), tray: [{ id: String(c.print.tray_id), tray_color: color }] }] },
+        });
     } else if (c.print?.command === 'ams_change_filament') {
       const t = Number(c.print.target);
       this.patch({ ams: { tray_now: String(t === 255 ? 255 : t) } });

@@ -4,7 +4,9 @@
  *
  * In:  'C<codec>'            configure the decoder
  *      'K<base64>' / 'D<base64>'  key / delta access unit (Annex-B)
+ *      'S'                  send the current picture
  * Out: JSON {t:'ready'} | {t:'stat',decoded,recv,queue} | {t:'size',w,h} | {t:'error',m}
+ *      | {t:'still', d: JPEG data URI or null}
  *
  * WebCodecs only exists in secure contexts, so load this with an https baseUrl.
  */
@@ -56,6 +58,7 @@ canvas{width:100%;height:100%;object-fit:contain;display:block}
     var d = e.data; if (typeof d !== 'string' || !d.length) return;
     var kind = d.charAt(0);
     if (kind === 'C') { configure(d.slice(1)); return; }
+    if (kind === 'S') { var url = null; try { if (decoded > 0) url = canvas.toDataURL('image/jpeg', 0.9); } catch (_) {} post({t:'still', d: url}); return; }
     if (kind !== 'K' && kind !== 'D') return;
     recv++;
     if (!decoder || decoder.state !== 'configured') { needKey = true; return; }

@@ -8,6 +8,7 @@ import type { ModelInfo } from '@/lib/bambu/models';
 import type { AmsUnit, PrinterStatus, Tray } from '@/lib/bambu/state';
 import { activeTray } from '@/lib/format';
 import { C, R, S, inkOn, needsEdge, readable, themedStyles } from '@/theme/tokens';
+import { FilamentColorSheet } from './FilamentColorSheet';
 import { Sheet } from './Sheet';
 import { Btn, Panel, tap, Txt } from './ui';
 
@@ -32,6 +33,13 @@ export function Ams({
   notify: (msg: string) => void;
 }) {
   const [picked, setPicked] = useState<Tray | null>(null);
+  const [editing, setEditing] = useState<{ amsId: number; slot: number } | null>(null);
+  // The spool as reported now (a saved colour shows here at once, through its hold).
+  const editTray = editing
+    ? editing.amsId === 255
+      ? p.external
+      : (p.ams.find((u) => u.id === editing.amsId)?.trays.find((t) => t.slot === editing.slot) ?? null)
+    : null;
   // Without an AMS the external spool is the only one, so show it even when unset.
   const ext = p.external && (!p.external.empty || !p.ams.length) ? p.external : null;
   if (!p.ams.length && !ext) return null;
@@ -104,6 +112,24 @@ export function Ams({
           onUnload={() => {
             unload(picked);
             setPicked(null);
+          }}
+          onEditColour={() => {
+            setEditing({ amsId: picked.amsId, slot: picked.slot });
+            setPicked(null);
+          }}
+        />
+      ) : null}
+
+      {editTray ? (
+        <FilamentColorSheet
+          link={link}
+          tray={editTray}
+          model={model}
+          onClose={() => setEditing(null)}
+          onSaved={(ok) => {
+            onSent(ok);
+            if (ok) notify('Colour saved to the printer');
+            setEditing(null);
           }}
         />
       ) : null}
@@ -205,6 +231,7 @@ function SpoolSheet({
   onClose,
   onLoad,
   onUnload,
+  onEditColour,
 }: {
   tray: Tray;
   busy: boolean;
@@ -212,6 +239,7 @@ function SpoolSheet({
   onClose: () => void;
   onLoad: () => void;
   onUnload: () => void;
+  onEditColour: () => void;
 }) {
   const ext = tray.amsId === 255;
   const where = ext ? 'External spool' : `AMS ${tray.amsId + 1}, slot ${tray.slot + 1}`;
@@ -252,6 +280,20 @@ function SpoolSheet({
             {tray.active ? ', loaded' : ''}
           </Txt>
         </View>
+        {!tray.empty ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change the colour"
+            onPress={onEditColour}
+            hitSlop={8}
+            style={({ pressed }) => [styles.colourBtn, pressed && { opacity: 0.6 }]}
+          >
+            <MaterialCommunityIcons name="palette-outline" size={20} color={C.plate} />
+            <Txt v="label" color={C.plate}>
+              Colour
+            </Txt>
+          </Pressable>
+        ) : null}
       </View>
       {facts.length ? (
         <View style={styles.facts}>
@@ -291,6 +333,7 @@ function SpoolSheet({
 }
 
 const styles = themedStyles(() => ({
+  colourBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 40 },
   head: {
     flexDirection: 'row',
     alignItems: 'center',

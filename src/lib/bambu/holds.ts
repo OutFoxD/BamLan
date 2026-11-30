@@ -5,7 +5,7 @@
  */
 import type { FanId, SpeedLevel } from './commands';
 import { SPEED_LEVELS } from './commands';
-import type { PrinterStatus } from './state';
+import type { PrinterStatus, Tray } from './state';
 
 export interface Hold {
   /** One hold per key; a newer tap on the same control replaces the older hold. */
@@ -18,6 +18,26 @@ export interface Hold {
 export const DEFAULT_HOLD_MS = 6000;
 
 export const hold = {
+  /** A new spool colour shows at once everywhere (swatches, progress column). */
+  trayColor: (amsId: number, slot: number, color: string): Hold => {
+    const c = color.toUpperCase();
+    const paint = (t: Tray): Tray => (t.amsId === amsId && (amsId === 255 || t.slot === slot) ? { ...t, color: c } : t);
+    return {
+      key: `tray:${amsId}:${slot}`,
+      apply: (s) => ({
+        ...s,
+        ams: s.ams.map((u) => ({ ...u, trays: u.trays.map(paint) })),
+        external: s.external ? paint(s.external) : s.external,
+      }),
+      confirmed: (s) => {
+        const t =
+          amsId === 255 ? s.external : s.ams.find((u) => u.id === amsId)?.trays.find((x) => x.slot === slot);
+        return t?.color.toUpperCase() === c;
+      },
+      ms: 15_000,
+    };
+  },
+
   light: (on: boolean): Hold => ({
     key: 'light',
     apply: (s) => ({ ...s, light: on }),

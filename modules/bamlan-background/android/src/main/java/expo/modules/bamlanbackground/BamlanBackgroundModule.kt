@@ -53,6 +53,16 @@ class BamlanBackgroundModule : Module() {
       return@Function Notifier.enabled(context)
     }
 
+    /** Average colour around (x, y), both 0..1 of the picture: "#RRGGBB", or null. */
+    AsyncFunction("sampleColor") { path: String, x: Double, y: Double, radius: Double ->
+      return@AsyncFunction ColorSampler.sample(path, x, y, radius)
+    }
+
+    /** The picture's main colours, likeliest filament first. */
+    AsyncFunction("dominantColors") { path: String, count: Int ->
+      return@AsyncFunction ColorSampler.dominant(path, count)
+    }
+
     /** One H.264 keyframe (Annex-B, base64) to a JPEG file. */
     AsyncFunction("keyframeToJpeg") { base64: String, outPath: String ->
       return@AsyncFunction H264Snapshot.decode(Base64.decode(base64, Base64.DEFAULT), outPath)

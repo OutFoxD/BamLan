@@ -27,6 +27,10 @@ export interface Tray {
   /** Recommended nozzle range for this filament, from the AMS (0 when unknown). */
   nozzleMin: number;
   nozzleMax: number;
+  /** The slicer's filament preset id ("GFL99"), sent back unchanged when editing the colour. */
+  infoIdx: string;
+  /** A Bambu spool whose RFID tag the AMS read: its settings come from the tag. */
+  tagged: boolean;
 }
 
 export interface AmsUnit {
@@ -236,6 +240,8 @@ function trayFrom(raw: any, amsId: number, activeGlobal: number | null): Tray {
     active: activeGlobal !== null && activeGlobal === global,
     nozzleMin: num(raw?.nozzle_temp_min),
     nozzleMax: num(raw?.nozzle_temp_max),
+    infoIdx: typeof raw?.tray_info_idx === 'string' ? raw.tray_info_idx : '',
+    tagged: [raw?.tray_uuid, raw?.tag_uid].some((v) => typeof v === 'string' && /[1-9A-F]/i.test(v)),
   };
 }
 

@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { Dimensions, Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { C, R, S, themedStyles } from '@/theme/tokens';
@@ -10,22 +10,37 @@ export function Sheet({
   onClose,
   title,
   children,
+  scroll,
 }: {
   visible: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
+  /** Tall content: scrolls inside a sheet of at most 90% of the screen. */
+  scroll?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + S.xl }]}>
+      <View
+        style={[
+          styles.sheet,
+          { paddingBottom: insets.bottom + S.xl },
+          scroll && { maxHeight: Dimensions.get('window').height * 0.9 },
+        ]}
+      >
         <View style={styles.grabber} />
         <Txt v="title" style={{ marginBottom: S.l }}>
           {title}
         </Txt>
-        {children}
+        {scroll ? (
+          <ScrollView style={{ flexGrow: 0 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+        ) : (
+          children
+        )}
       </View>
     </Modal>
   );

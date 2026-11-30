@@ -77,9 +77,15 @@ export function CameraView({
 
   const stream =
     off || !active ? null : !custom && model.camera === 'jpeg' ? (
-      <JpegCamera key={streamKey} host={config.host} accessCode={config.accessCode} onState={setState} />
+      <JpegCamera
+        key={streamKey}
+        host={config.host}
+        accessCode={config.accessCode}
+        stillKey={config.id}
+        onState={setState}
+      />
     ) : (
-      <H264Camera key={streamKey} url={rtspUrl} onState={setState} />
+      <H264Camera key={streamKey} url={rtspUrl} stillKey={config.id} onState={setState} />
     );
 
   const hint =

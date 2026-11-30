@@ -219,3 +219,35 @@ export function cooldownGcode(caps: WarmupCaps & { chamberHeaterMax: number }): 
   if (caps.fans.includes('aux')) lines.push(fanGcode('aux', 0));
   return lines.join('\n');
 }
+
+/**
+ * Sets the filament of an AMS slot or the external spool (amsId 255), as Bambu Studio does.
+ * Pass the slot's current preset, type and temperatures to change only the colour.
+ */
+export function setTrayFilament(t: {
+  amsId: number;
+  slot: number;
+  infoIdx: string;
+  type: string;
+  color: string; // #RRGGBB
+  nozzleMin: number;
+  nozzleMax: number;
+}): Command {
+  const ext = t.amsId === 255;
+  return {
+    print: {
+      sequence_id: nextSeq(),
+      command: 'ams_filament_setting',
+      ams_id: t.amsId,
+      tray_id: ext ? 254 : t.slot,
+      // Bambu Studio sends slot_id 0 for the external spool; some printers hang without it.
+      ...(ext ? { slot_id: 0 } : {}),
+      tray_info_idx: t.infoIdx,
+      tray_color: `${t.color.replace('#', '').toUpperCase()}FF`,
+      nozzle_temp_min: t.nozzleMin,
+      nozzle_temp_max: t.nozzleMax,
+      tray_type: t.type,
+    },
+  };
+}
+

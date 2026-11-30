@@ -5,7 +5,7 @@ A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks
 - Live status: progress, layers, time left and ETA, current step, and printer errors in Bambu's own words (HMS messages link to the Bambu wiki)
 - Camera: X1 / P2 / H2 (RTSPS, hardware-decoded) and P1 / A1 (JPEG stream), with full screen
 - Controls: pause, resume, stop, chamber light, speed profile, nozzle and bed temperature, fans, jog and home, extrude and retract
-- AMS: spool colours, material, remaining filament, humidity
+- AMS: spool colours, material, remaining filament, humidity. Change a spool's colour from a palette, sliders or hex, or pick it from the camera picture (tap the filament, or take a colour BamLan finds in the picture); it's written to the printer
 - Finds printers on your Wi-Fi by itself (you only type the access code), and follows them when their IP changes
 - Firmware updates in LAN mode: checks Bambu Lab for the newest version and copies the offline package to the printer's microSD card (X1, X1E, P1, A1 series), then you start the update on the printer
 - SD card browser: timelapses and print files, open, share or delete them

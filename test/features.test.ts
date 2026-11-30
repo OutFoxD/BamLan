@@ -13,12 +13,39 @@ import {
   presetsFor,
   spoolNozzleTemp,
   unloadFilament,
+  setTrayFilament,
 } from '../src/lib/bambu/commands';
 import { modelInfo, modelFromSerial } from '../src/lib/bambu/models';
+import { hexToHsv, hsvToHex, normalizeHex } from '../src/lib/color';
 import { normalize } from '../src/lib/bambu/state';
 
 const tests: [string, () => Promise<void> | void][] = [];
 const test = (n: string, f: () => Promise<void> | void) => tests.push([n, f]);
+
+test('colour helpers: hex, HSV both ways, filament command keeps the preset', () => {
+  assert.equal(normalizeHex('a7b89a'), '#A7B89A');
+  assert.equal(normalizeHex('#fff'), '#FFFFFF');
+  assert.equal(normalizeHex('zzz'), null);
+  for (const hex of ['#FF0000', '#00AE42', '#A7B89A', '#101010', '#FFFFFF']) {
+    const { h, s, v } = hexToHsv(hex);
+    assert.equal(hsvToHex(h, s, v), hex);
+  }
+  const ams = setTrayFilament({ amsId: 0, slot: 3, infoIdx: 'GFL99', type: 'PLA', color: '#a7b89a', nozzleMin: 190, nozzleMax: 240 });
+  assert.deepEqual({ ...(ams.print as object), sequence_id: undefined }, {
+    sequence_id: undefined,
+    command: 'ams_filament_setting',
+    ams_id: 0,
+    tray_id: 3,
+    tray_info_idx: 'GFL99',
+    tray_color: 'A7B89AFF',
+    nozzle_temp_min: 190,
+    nozzle_temp_max: 240,
+    tray_type: 'PLA',
+  });
+  const ext = setTrayFilament({ amsId: 255, slot: 0, infoIdx: '', type: 'PETG', color: '#000000', nozzleMin: 0, nozzleMax: 0 }).print as Record<string, unknown>;
+  assert.equal(ext.tray_id, 254);
+  assert.equal(ext.slot_id, 0);
+});
 
 test('model from the serial prefix when get_version has no product name', () => {
   assert.equal(modelFromSerial('0300ABC00000000'), 'A1MINI'); // dummy serials

@@ -25,6 +25,8 @@ type Native = {
   cancel(tag: string): void;
   notificationsEnabled(): boolean;
   keyframeToJpeg(base64: string, outPath: string): Promise<boolean>;
+  sampleColor(path: string, x: number, y: number, radius: number): Promise<string | null>;
+  dominantColors(path: string, count: number): Promise<string[]>;
 };
 
 const native = requireOptionalNativeModule<Native>('BamlanBackground');
@@ -101,6 +103,26 @@ export const background = {
       return await native.keyframeToJpeg(base64, outPath);
     } catch {
       return false;
+    }
+  },
+
+  /** Average colour around (x, y), both 0..1 of the picture, as "#RRGGBB". */
+  async sampleColor(path: string, x: number, y: number, radius = 0.015): Promise<string | null> {
+    if (!native) return null;
+    try {
+      return await native.sampleColor(path, x, y, radius);
+    } catch {
+      return null;
+    }
+  },
+
+  /** The picture's main colours, likeliest filament first. */
+  async dominantColors(path: string, count = 6): Promise<string[]> {
+    if (!native) return [];
+    try {
+      return await native.dominantColors(path, count);
+    } catch {
+      return [];
     }
   },
 };

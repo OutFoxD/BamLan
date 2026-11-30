@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
 import { startJpegStream } from '@/lib/camera/jpegStream';
+import { registerStill } from '@/lib/camera/stills';
 import { openTls } from '@/lib/net/tls';
 
 /**
@@ -11,14 +12,19 @@ import { openTls } from '@/lib/net/tls';
 export function JpegCamera({
   host,
   accessCode,
+  stillKey,
   onState,
 }: {
   host: string;
   accessCode: string;
+  /** Printer id: while playing, its current picture can be requested (`liveStill`). */
+  stillKey?: string;
   onState: (s: { playing: boolean; error: string | null }) => void;
 }) {
   const [frames, setFrames] = useState<[string | null, string | null]>([null, null]);
   const [front, setFront] = useState<0 | 1>(0);
+  const last = useRef<string | null>(null);
+  useEffect(() => (stillKey ? registerStill(stillKey, async () => last.current) : undefined), [stillKey]);
 
   useEffect(() => {
     let nextSlot: 0 | 1 = 1;
@@ -27,6 +33,7 @@ export function JpegCamera({
       host,
       accessCode,
       (uri) => {
+        last.current = uri;
         const slot = nextSlot;
         setFrames((f) => (slot === 0 ? [uri, f[1]] : [f[0], uri]));
         nextSlot = slot === 0 ? 1 : 0;
