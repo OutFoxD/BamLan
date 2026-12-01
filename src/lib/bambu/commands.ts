@@ -32,6 +32,36 @@ export const cmd = {
   }),
   stop: (): Command => ({ print: { sequence_id: nextSeq(), command: 'stop' } }),
 
+  /**
+   * Answers the AMS while a filament load waits for the user, like Bambu Studio's load
+   * prompt: "resume" = Retry, "done" = filament extruded, continue, "abort" = Stop.
+   */
+  amsControl: (param: 'resume' | 'done' | 'abort'): Command => ({
+    print: { sequence_id: nextSeq(), command: 'ams_control', param },
+  }),
+
+  /**
+   * Clears the printer's error ("0700_8005"): the error itself, then the acknowledgment of
+   * its dialog, without which the printer keeps waiting for one. Send both, in this order.
+   */
+  clearPrintError: (code: string): Command[] => {
+    const n = parseInt(code.replace('_', ''), 16) || 0;
+    return [
+      { print: { sequence_id: nextSeq(), command: 'clean_print_error', subtask_id: '', print_error: n } },
+      {
+        system: {
+          sequence_id: nextSeq(),
+          command: 'uiop',
+          name: 'print_error',
+          action: 'close',
+          source: 1,
+          type: 'dialog',
+          err: n.toString(16).toUpperCase().padStart(8, '0'),
+        },
+      },
+    ];
+  },
+
   speed: (level: SpeedLevel): Command => ({
     print: {
       sequence_id: nextSeq(),

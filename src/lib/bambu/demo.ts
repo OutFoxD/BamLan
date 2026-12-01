@@ -158,6 +158,16 @@ export class DemoLink implements PrinterLink {
         this.patch({
           ams: { ams: [{ id: String(c.print.ams_id), tray: [{ id: String(c.print.tray_id), tray_color: color }] }] },
         });
+    } else if (c.print?.command === 'ams_control') {
+      const param = String(c.print.param);
+      if (param === 'abort') {
+        this.change = null;
+        this.patch({ ams_status: 0x0300, print_error: 0, hms: [], ams: { tray_tar: String(p0(this.raw).ams?.tray_now ?? '255') } });
+      } else if (this.change) {
+        // resume / done: carry on (done skips to the end).
+        if (param === 'done') this.change.steps = [this.change.steps[0]];
+        this.patch({ print_error: 0, hms: [] });
+      }
     } else if (c.print?.command === 'ams_change_filament') {
       // Steps through the AMS states like a real load or unload (2 s each).
       const t = Number(c.print.target);
@@ -198,3 +208,5 @@ export class DemoLink implements PrinterLink {
 export function restartDemo(link: PrinterLink) {
   if (link instanceof DemoLink) link.restart();
 }
+
+const p0 = (raw: RawReport): any => raw.print ?? {};

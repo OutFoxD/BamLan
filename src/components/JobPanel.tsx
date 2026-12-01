@@ -42,7 +42,7 @@ export function JobPanel({
   const send = (c: ReturnType<typeof cmd.pause>, h?: Hold) => onSent(link.send(c, h));
 
   // Busy outside a print (loading filament after one, say): show that, not the last job.
-  if (p.activity) return <ActivityPanel p={p} />;
+  if (p.activity) return <ActivityPanel p={p} link={link} onSent={onSent} />;
 
   // Nothing running: a slim line instead of an empty progress column.
   if (p.state === 'idle') {
@@ -106,7 +106,8 @@ export function JobPanel({
           <MaterialCommunityIcons name="alert-octagon" size={18} color={C.danger} />
           <View style={{ flex: 1, gap: 2 }}>
             <Txt v="small" color={C.text}>
-              {printErrorText(p.printError, link.config.model ?? snap.detectedModel) ?? 'The printer reported an error.'}
+              {printErrorText(p.printError, link.config.model ?? snap.detectedModel) ??
+                'The printer reported an error.'}
             </Txt>
             <Txt v="small" color={C.muted}>
               Error {p.printError}
@@ -167,9 +168,21 @@ export function JobPanel({
   );
 }
 
-/** What the printer does outside a print, with the spool it loads. */
-function ActivityPanel({ p }: { p: PrinterStatus }) {
+/**
+ * What the printer does outside a print, with the spool it loads. A load that hit a
+ * problem waits for an answer, like the printer's own screen: Retry, continue (the
+ * filament is through), or Stop.
+ */
+function ActivityPanel({ p, link, onSent }: { p: PrinterStatus; link: PrinterLink; onSent: (ok: boolean) => void }) {
   const a = p.activity!;
+  const filament = a.kind === 'load' || a.kind === 'unload';
+  const stuck = filament && (!!p.printError || p.hms.some((h) => hmsLevel(h.code) !== 4));
+  const answer = (param: 'resume' | 'done' | 'abort') => {
+    const ok = link.send(cmd.amsControl(param));
+    // Stopping also clears the error, so the printer doesn't keep waiting on its dialog.
+    if (ok && param === 'abort' && p.printError) for (const c of cmd.clearPrintError(p.printError)) link.send(c);
+    onSent(ok);
+  };
   const tray = trayAt(p, a.target);
   const color = tray && !tray.empty ? tray.color : (filamentColor(p) ?? C.plate);
   const where = !tray
@@ -181,26 +194,51 @@ function ActivityPanel({ p }: { p: PrinterStatus }) {
         : `slot ${tray.slot + 1}`;
   const last = p.jobName && (p.state === 'finished' || p.state === 'failed') ? p.jobName : null;
   return (
-    <Panel style={styles.idle}>
-      <Pulse color={color} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <Txt v="title">{a.title}</Txt>
-        {a.step ? (
-          <Txt v="small" color={C.text}>
-            {a.step}
-          </Txt>
-        ) : null}
-        {tray && where ? (
-          <Txt v="small" color={C.muted}>
-            {tray.name || tray.type || 'Filament'} from {where}
-          </Txt>
-        ) : null}
-        {last ? (
-          <Txt v="small" color={C.faint} numberOfLines={1}>
-            Last print: {last}, {p.state === 'finished' ? 'finished' : 'stopped'}
-          </Txt>
-        ) : null}
+    <Panel style={{ gap: S.l }}>
+      <View style={styles.idle}>
+        <Pulse color={color} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Txt v="title">{a.title}</Txt>
+          {stuck ? (
+            <Txt v="small" color={C.danger}>
+              Stopped{a.step ? ` at “${a.step.toLowerCase()}”` : ''}. The printer waits for you.
+            </Txt>
+          ) : a.step ? (
+            <Txt v="small" color={C.text}>
+              {a.step}
+            </Txt>
+          ) : null}
+          {tray && where ? (
+            <Txt v="small" color={C.muted}>
+              {tray.name || tray.type || 'Filament'} from {where}
+            </Txt>
+          ) : null}
+          {last ? (
+            <Txt v="small" color={C.faint} numberOfLines={1}>
+              Last print: {last}, {p.state === 'finished' ? 'finished' : 'stopped'}
+            </Txt>
+          ) : null}
+        </View>
       </View>
+      {stuck ? (
+        <View style={{ gap: S.s }}>
+          <View style={styles.actions}>
+            <Btn kind="primary" label="Retry" onPress={() => answer('resume')} style={{ flex: 1 }} />
+            <Btn kind="danger" label="Stop loading" onPress={() => answer('abort')} style={{ flex: 1 }} />
+          </View>
+          {a.kind === 'load' ? (
+            <Btn label="It comes out of the nozzle: continue" onPress={() => answer('done')} />
+          ) : null}
+        </View>
+      ) : filament ? (
+        <View style={styles.actions}>
+          <Btn
+            label={a.kind === 'unload' ? 'Stop unloading' : 'Stop loading'}
+            onPress={() => answer('abort')}
+            style={{ flex: 1 }}
+          />
+        </View>
+      ) : null}
     </Panel>
   );
 }
