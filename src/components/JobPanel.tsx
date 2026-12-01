@@ -1,15 +1,15 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 
 import { cmd } from '@/lib/bambu/commands';
 import type { ConnSnapshot, PrinterLink } from '@/lib/bambu/connection';
 import { Hold, hold } from '@/lib/bambu/holds';
 import { restartDemo } from '@/lib/bambu/demo';
-import { isActive } from '@/lib/bambu/state';
-import { activeTray, clockIn, duration, jobColor, progressColor, STATE_LABEL } from '@/lib/format';
-import { printErrorText } from '@/lib/bambu/messages';
-import { C, S, inkOn, themedStyles } from '@/theme/tokens';
+import { isActive, PrinterStatus, printErrorPlace, trayAt } from '@/lib/bambu/state';
+import { activeTray, clockIn, duration, filamentColor, jobColor, progressColor, STATE_LABEL } from '@/lib/format';
+import { hmsLevel, printErrorText } from '@/lib/bambu/messages';
+import { C, S, inkOn, needsEdge, themedStyles } from '@/theme/tokens';
 import { BuildColumn } from './BuildColumn';
 import { Sheet } from './Sheet';
 import { Btn, Panel, Txt } from './ui';
@@ -40,6 +40,9 @@ export function JobPanel({
   else headline = STATE_LABEL[p.state];
 
   const send = (c: ReturnType<typeof cmd.pause>, h?: Hold) => onSent(link.send(c, h));
+
+  // Busy outside a print (loading filament after one, say): show that, not the last job.
+  if (p.activity) return <ActivityPanel p={p} />;
 
   // Nothing running: a slim line instead of an empty progress column.
   if (p.state === 'idle') {
@@ -98,7 +101,7 @@ export function JobPanel({
         </Txt>
       ) : null}
 
-      {p.printError ? (
+      {p.printError && printErrorPlace(p, hmsLevel) === 'job' ? (
         <View style={styles.err}>
           <MaterialCommunityIcons name="alert-octagon" size={18} color={C.danger} />
           <View style={{ flex: 1, gap: 2 }}>
@@ -164,6 +167,68 @@ export function JobPanel({
   );
 }
 
+/** What the printer does outside a print, with the spool it loads. */
+function ActivityPanel({ p }: { p: PrinterStatus }) {
+  const a = p.activity!;
+  const tray = trayAt(p, a.target);
+  const color = tray && !tray.empty ? tray.color : (filamentColor(p) ?? C.plate);
+  const where = !tray
+    ? null
+    : tray.amsId === 255
+      ? 'external spool'
+      : p.ams.length > 1
+        ? `AMS ${tray.amsId + 1}, slot ${tray.slot + 1}`
+        : `slot ${tray.slot + 1}`;
+  const last = p.jobName && (p.state === 'finished' || p.state === 'failed') ? p.jobName : null;
+  return (
+    <Panel style={styles.idle}>
+      <Pulse color={color} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt v="title">{a.title}</Txt>
+        {a.step ? (
+          <Txt v="small" color={C.text}>
+            {a.step}
+          </Txt>
+        ) : null}
+        {tray && where ? (
+          <Txt v="small" color={C.muted}>
+            {tray.name || tray.type || 'Filament'} from {where}
+          </Txt>
+        ) : null}
+        {last ? (
+          <Txt v="small" color={C.faint} numberOfLines={1}>
+            Last print: {last}, {p.state === 'finished' ? 'finished' : 'stopped'}
+          </Txt>
+        ) : null}
+      </View>
+    </Panel>
+  );
+}
+
+/** A spool-coloured dot that breathes while the printer works. */
+function Pulse({ color }: { color: string }) {
+  const [v] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 0.35, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(v, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return (
+    <Animated.View
+      style={[
+        styles.pulse,
+        { backgroundColor: color, opacity: v },
+        needsEdge(color) && { borderWidth: 1, borderColor: C.faint },
+      ]}
+    />
+  );
+}
+
 function Stat({ value, label, wide }: { value: string; label: string; wide?: boolean }) {
   return (
     <View style={[styles.stat, wide && { flex: 2 }]}>
@@ -181,6 +246,7 @@ const styles = themedStyles(() => ({
   panel: { gap: S.l },
   idle: { flexDirection: 'row', alignItems: 'center', gap: S.l },
   idleMark: { width: 6, alignSelf: 'stretch', borderRadius: 3 },
+  pulse: { width: 28, height: 28, borderRadius: 14 },
   row: { flexDirection: 'row', gap: S.xl, alignItems: 'flex-end' },
   info: { flex: 1, gap: S.xs },
   state: {

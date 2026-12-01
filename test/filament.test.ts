@@ -1,11 +1,13 @@
 /**
- * The job's filament colour in every job state, also after the printer unloaded it.
+ * The job's filament colour in every job state, also after the printer unloaded it; what
+ * the printer does outside a print (loading filament); where its error is shown.
  * Run: npm run test:filament
  */
 import assert from 'node:assert/strict';
 
 import { applyJobFilament, filamentColor, JobMemory, loadJobMemories, pickJobTray } from '../src/lib/bambu/jobFilament';
-import { normalize } from '../src/lib/bambu/state';
+import { hmsLevel } from '../src/lib/bambu/messages';
+import { normalize, printErrorPlace } from '../src/lib/bambu/state';
 
 /** An X1-style report: one AMS with red, blue, (empty), white; plus an external green spool. */
 const report = (print: Record<string, unknown>, ams: Record<string, unknown> = {}) =>
@@ -126,6 +128,51 @@ const tests: [string, () => void][] = [
       assert.equal(saved.p2?.slot, 1);
       const r = pickJobTray(saved.p2, report({ gcode_state: 'FINISH' }, { tray_now: '255', tray_pre: '255' }));
       assert.equal(r.color, BLUE);
+    },
+  ],
+  [
+    'loading filament after a finished print shows as an activity, with the step and the spool',
+    () => {
+      const p = report({ gcode_state: 'FINISH', ams_status: 0x0102, nozzle_target_temper: 250 }, { tray_now: '255', tray_tar: '1' });
+      assert.equal(p.state, 'finished');
+      assert.equal(p.activity?.title, 'Loading filament');
+      assert.equal(p.activity?.step, 'Heating the nozzle');
+      assert.deepEqual(p.activity?.target, { amsId: 0, slot: 1 });
+      const out = report({ gcode_state: 'IDLE', ams_status: 0x0103 }, { tray_now: '3', tray_tar: '255' });
+      assert.equal(out.activity?.title, 'Unloading filament');
+      assert.equal(out.activity?.step, 'Cutting the filament');
+    },
+  ],
+  [
+    'no activity during a print, when the AMS is idle, or for a stage left standing with a cold nozzle',
+    () => {
+      assert.equal(report({ ams_status: 0x0102 }).activity, null);
+      assert.equal(report({ gcode_state: 'FINISH', ams_status: 0x0300 }).activity, null);
+      assert.equal(report({ gcode_state: 'FINISH', stg_cur: 22, nozzle_target_temper: 0 }).activity, null);
+      // A printer without an AMS: only the stage says it, while the nozzle is heated.
+      const noAms = report({ gcode_state: 'FINISH', stg_cur: 24, nozzle_target_temper: 220 }, { tray_now: '255', tray_tar: '255' });
+      assert.equal(noAms.activity?.title, 'Loading filament');
+      assert.equal(report({ gcode_state: 'IDLE', ams_status: 0x0200 }).activity?.kind, 'rfid');
+    },
+  ],
+  [
+    'a load error after a finished print: shown once, not with the old print',
+    () => {
+      const hms = [{ attr: 0x07007000, code: 0x00020005 }];
+      const both = report({ gcode_state: 'FINISH', print_error: 0x07008005, hms }, { tray_now: '255' });
+      assert.equal(both.hms[0].code, '0700_7000_0002_0005');
+      assert.equal(printErrorPlace(both, hmsLevel), null, 'the HMS message already says it');
+      const alone = report({ gcode_state: 'FINISH', print_error: 0x07008005 }, { tray_now: '255' });
+      assert.equal(printErrorPlace(alone, hmsLevel), 'alerts');
+      const stopped = report({ gcode_state: 'FAILED', print_error: 0x0300400c });
+      assert.equal(printErrorPlace(stopped, hmsLevel), 'job');
+      const pausedJob = report({ gcode_state: 'PAUSE', print_error: 0x07008005 });
+      assert.equal(printErrorPlace(pausedJob, hmsLevel), 'job');
+      // Loading after a stopped print: the old "cancelled" isn't shown; a new load error is.
+      const loadAfterStop = report({ gcode_state: 'FAILED', print_error: 0x0300400c, ams_status: 0x0105 }, { tray_now: '255', tray_tar: '0' });
+      assert.equal(printErrorPlace(loadAfterStop, hmsLevel), null);
+      const failedLoad = report({ gcode_state: 'FAILED', print_error: 0x07008005, ams_status: 0x0105 }, { tray_now: '255', tray_tar: '0' });
+      assert.equal(printErrorPlace(failedLoad, hmsLevel), 'alerts');
     },
   ],
 ];

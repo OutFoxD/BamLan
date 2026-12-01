@@ -14,6 +14,8 @@ export class DemoLink implements PrinterLink {
   private version = demoVersion();
   private listeners = new Set<() => void>();
   private timer?: ReturnType<typeof setInterval>;
+  /** A filament load or unload in progress: the target tray and the ams_status steps left. */
+  private change: { target: number; steps: number[] } | null = null;
   private snap: ConnSnapshot;
 
   constructor(config: PrinterConfig) {
@@ -95,6 +97,17 @@ export class DemoLink implements PrinterLink {
     const stirred = Number(p.big_fan1_speed) >= 10;
     const chamberGoal = 24 + Math.max(0, p.bed_temper - 24) * (stirred ? 0.35 : 0.15);
     next.chamber_temper = Math.round((p.chamber_temper + (chamberGoal - p.chamber_temper) * 0.08) * 10) / 10;
+    if (this.change) {
+      this.change.steps.shift();
+      const step = this.change.steps[0];
+      if (step !== undefined) next.ams_status = step;
+      else {
+        const now = String(p.ams?.tray_now ?? '255');
+        next.ams_status = this.change.target === 255 ? 0 : 0x0300;
+        next.ams = { tray_now: String(this.change.target), tray_pre: now, tray_tar: String(this.change.target) };
+        this.change = null;
+      }
+    }
     if (p.gcode_state === 'RUNNING') {
       const pct = Math.min(100, p.mc_percent + 1);
       next.mc_percent = pct;
@@ -146,8 +159,11 @@ export class DemoLink implements PrinterLink {
           ams: { ams: [{ id: String(c.print.ams_id), tray: [{ id: String(c.print.tray_id), tray_color: color }] }] },
         });
     } else if (c.print?.command === 'ams_change_filament') {
+      // Steps through the AMS states like a real load or unload (2 s each).
       const t = Number(c.print.target);
-      this.patch({ ams: { tray_now: String(t === 255 ? 255 : t) } });
+      const unload = t === 255;
+      this.change = { target: unload ? 255 : t, steps: unload ? [0x0102, 0x0103, 0x0104] : [0x0102, 0x0104, 0x0105, 0x0107] };
+      this.patch({ ams_status: this.change.steps[0], ams: { tray_tar: String(this.change.target) } });
     }
     return true;
   }

@@ -84,6 +84,7 @@ function PrinterRow({ config }: { config: PrinterConfig }) {
 
   let line: string;
   if (!online) line = snap.status === 'connecting' ? 'Connecting…' : (snap.error ?? 'Offline');
+  else if (p.activity) line = p.activity.step ? `${p.activity.title}: ${p.activity.step.toLowerCase()}` : p.activity.title;
   else if (isActive(p.state) && p.remainingMin > 0) line = `${STATE_LABEL[p.state]}, ${duration(p.remainingMin)} left`;
   else if (p.bed.target > 0 && Math.abs(p.bed.temp - p.bed.target) > 2)
     line = `${STATE_LABEL[p.state]}, bed heating to ${p.bed.target}°`;

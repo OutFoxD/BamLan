@@ -33,6 +33,15 @@ export interface Tray {
   tagged: boolean;
 }
 
+export interface Activity {
+  kind: 'load' | 'unload' | 'rfid' | 'calibration' | 'coldPull' | 'selfCheck';
+  title: string;
+  /** The step, from the AMS ("Heating the nozzle"). */
+  step: string | null;
+  /** The tray being loaded. */
+  target: TrayRef | null;
+}
+
 /** Where a tray sits: an AMS unit and slot, or the external spool (amsId 255). */
 export interface TrayRef {
   amsId: number;
@@ -80,6 +89,11 @@ export interface PrinterStatus {
   jobTray: TrayRef | null;
   /** That tray's colour when it was last seen, for when the tray is gone or emptied. */
   jobFilament: string | null;
+  /**
+   * What the printer is busy with outside a print (loading filament after a finished job,
+   * reading a spool's tag…). The job state stays on the last print meanwhile.
+   */
+  activity: Activity | null;
   hms: HmsItem[];
   printError: string | null;
   wifi: string | null;
@@ -216,6 +230,48 @@ const STAGES: Record<number, string> = {
   77: 'Preparing AMS',
 };
 
+/** AMS filament-change steps (low byte of ams_status while the main state is 1). */
+const CHANGE_STEPS: Record<number, string> = {
+  2: 'Heating the nozzle',
+  3: 'Cutting the filament',
+  4: 'Pulling back the old filament',
+  5: 'Pushing the new filament',
+  6: 'Pushing the new filament',
+  7: 'Purging the old filament',
+  8: 'Checking the position',
+  11: 'Checking the position',
+};
+
+/**
+ * What the printer does outside a print. The AMS state says it best; the stage (22 / 24)
+ * covers printers without an AMS, but only while the nozzle is heated for it, since
+ * some firmware leaves the last stage standing after a print.
+ */
+function activityFrom(
+  amsMain: number,
+  amsSub: number,
+  stg: number,
+  nozzleHot: boolean,
+  target: TrayRef | null,
+): Activity | null {
+  const loading = amsMain === 1 || (nozzleHot && (stg === 4 || stg === 22 || stg === 24));
+  if (loading) {
+    const unload = stg === 22 || (amsMain === 1 && !target && stg !== 24);
+    return {
+      kind: unload ? 'unload' : 'load',
+      title: unload ? 'Unloading filament' : 'Loading filament',
+      step: amsMain === 1 ? (CHANGE_STEPS[amsSub] ?? null) : null,
+      target: unload ? null : target,
+    };
+  }
+  const simple = (kind: Activity['kind'], title: string): Activity => ({ kind, title, step: null, target: null });
+  if (amsMain === 2) return simple('rfid', 'Reading the spool’s tag');
+  if (amsMain === 4) return simple('calibration', 'Calibrating the AMS');
+  if (amsMain === 7) return simple('coldPull', 'Cold pull');
+  if (amsMain === 0x10) return simple('selfCheck', 'AMS self-check');
+  return null;
+}
+
 function jobState(gcodeState: string): JobState {
   switch (gcodeState) {
     case 'IDLE':
@@ -311,6 +367,9 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
   };
   const trayTarget = refAt(amsRoot.tray_tar);
   const trayPrevious = refAt(amsRoot.tray_pre);
+  // ams_status: the high byte is the AMS's main state, the low byte the step (ha-bambulab).
+  const amsStatus = num(p.ams_status, 0);
+  const nozzleHot = nozzle.target > 0;
 
   // Lights
   let light: boolean | null = null;
@@ -333,6 +392,9 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
 
   const stg = num(p.stg_cur, -1);
   const stage = state === 'idle' || stg < 0 || stg === 255 ? null : (STAGES[stg] ?? null);
+  const activity = isActive(state)
+    ? null
+    : activityFrom((amsStatus >> 8) & 0xff, amsStatus & 0xff, stg, nozzleHot, trayTarget);
 
   // Firmware from get_version
   let firmware: string | null = null;
@@ -376,6 +438,7 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
     trayPrevious,
     jobTray: null,
     jobFilament: null,
+    activity,
     hms,
     printError,
     wifi: typeof p.wifi_signal === 'string' ? p.wifi_signal : null,
@@ -385,6 +448,28 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
     firmware,
     productName,
   };
+}
+
+/** The print error a printer reports after the user stopped the print. */
+const CANCELLED = '0300_400C';
+
+/** Whether the printer's error is about the job (otherwise it's about a load or the like). */
+export function errorIsAboutJob(p: PrinterStatus): boolean {
+  return isActive(p.state) || p.state === 'failed';
+}
+
+/**
+ * Where to show the printer's error: with the job, in the alerts at the top, or not at
+ * all because an HMS message of the same module (the AMS: "0700") already says it.
+ */
+export function printErrorPlace(p: PrinterStatus, hmsLevelOf: (code: string) => number): 'job' | 'alerts' | null {
+  const e = p.printError;
+  if (!e) return null;
+  const module = e.slice(0, 4);
+  if (p.hms.some((h) => h.code.startsWith(module) && hmsLevelOf(h.code) !== 4)) return null;
+  if (!p.activity) return errorIsAboutJob(p) ? 'job' : 'alerts';
+  // Busy with a load after a stopped print: "the task was cancelled" is old news then.
+  return e === CANCELLED ? null : 'alerts';
 }
 
 export function isActive(s: JobState) {

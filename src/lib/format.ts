@@ -1,6 +1,6 @@
 import type { ConnSnapshot } from './bambu/connection';
 import { filamentColor } from './bambu/jobFilament';
-import type { JobState, PrinterStatus, Tray } from './bambu/state';
+import { errorIsAboutJob, JobState, PrinterStatus, Tray } from './bambu/state';
 import { C, accentFor } from '@/theme/tokens';
 
 export { filamentColor };
@@ -54,7 +54,8 @@ export function jobColor(snap: ConnSnapshot): string {
   const p = snap.printer;
   if (snap.status !== 'online' || !p) return C.faint;
   if (p.state === 'paused') return C.paused;
-  if (p.state === 'failed' || p.printError) return C.danger;
+  // An error while loading filament after a print is not the print's: that stays green.
+  if (p.state === 'failed' || (p.printError && errorIsAboutJob(p))) return C.danger;
   if (p.state === 'finished') return C.done;
   return accentFor(filamentColor(p));
 }
