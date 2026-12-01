@@ -132,7 +132,9 @@ export default function About() {
                 onPress={() => setOpen(open === license ? null : license)}
                 style={styles.licenseHead}
               >
-                <Txt v="label">{license}</Txt>
+                <Txt v="label" style={{ flexShrink: 1 }}>
+                  {license}
+                </Txt>
                 <Txt v="small" color={C.plate}>
                   {open === license ? 'Hide license' : 'Show license'}
                 </Txt>
@@ -174,11 +176,13 @@ const styles = themedStyles(() => ({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
+    gap: S.m,
     paddingTop: S.m,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: C.line,
   },
   licenseText: { backgroundColor: C.base, borderRadius: R.m, padding: S.m },
   pkg: { paddingVertical: 2 },
-  credit: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', minHeight: 32, gap: S.m },
+  // Label above its value: side by side, long values ran off the screen.
+  credit: { gap: 2, paddingVertical: S.xs },
 }));
