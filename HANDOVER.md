@@ -39,7 +39,7 @@ the work in progress and how to continue it.
 - [x] 1 stuck-load fix (commit ab51b72)
 - [x] 2 Printables browser (`src/app/printables.tsx`, models list `src/app/models.tsx`)
 - [x] 3 Kiri:Moto A1 mini (`src/app/slice.tsx`, `src/lib/slicer/*`, `src/components/KiriEngine.tsx`)
-- [ ] 4 build + message to the user (see "Untested on hardware")
+- [x] 4 build: v1.1.11 released (APK 16.4 MB); waiting for the user's test results (see "Untested on hardware")
 
 ### Untested on hardware (ask the user, read the Debug log tags `printables`, `slicer`)
 - Printables download catching: navigations to model files (`onShouldStartLoadWithRequest`) and
