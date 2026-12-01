@@ -22,7 +22,7 @@ import { compareVersions, firmwareKeyFor } from '@/lib/bambu/firmware';
 import { hold } from '@/lib/bambu/holds';
 import { modelInfo } from '@/lib/bambu/models';
 import { isActive } from '@/lib/bambu/state';
-import { activeTray } from '@/lib/format';
+import { filamentColor } from '@/lib/format';
 import { useDiscovery } from '@/store/discovery';
 import { cacheKey, useKnownLatest } from '@/store/firmware';
 import { copySummary, useCopyJob } from '@/store/firmwareCopy';
@@ -78,7 +78,7 @@ export default function PrinterScreen() {
   const p = snap.printer;
   const online = snap.status === 'online';
   // Controls use the filament colour, not the job-state colour (no red sliders after a stop).
-  const accent = accentFor(activeTray(p)?.color);
+  const accent = accentFor(filamentColor(p));
   const model = modelInfo(cfg.model ?? snap.detectedModel ?? undefined);
   const busy = !!p && isActive(p.state);
   const fwUpdate = !!knownLatest && !!p?.firmware && compareVersions(knownLatest.version, p.firmware) > 0;

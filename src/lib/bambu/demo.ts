@@ -5,6 +5,7 @@
 import { Command } from './commands';
 import { ConnSnapshot, Hold, PrinterConfig, PrinterLink } from './connection';
 import { demoReport, demoVersion } from './demoData';
+import { applyJobFilament } from './jobFilament';
 import { mergeReport, normalize, RawReport } from './state';
 
 export class DemoLink implements PrinterLink {
@@ -25,7 +26,10 @@ export class DemoLink implements PrinterLink {
       status,
       error: null,
       errorKind: null,
-      printer: status === 'online' ? normalize(this.raw, this.version) : (this.snap?.printer ?? null),
+      printer:
+        status === 'online'
+          ? applyJobFilament(this.config.id, normalize(this.raw, this.version))
+          : (this.snap?.printer ?? null),
       lastUpdate: status === 'online' ? Date.now() : null,
       detectedModel: 'X1C',
       retryAt: null,
@@ -103,6 +107,7 @@ export class DemoLink implements PrinterLink {
           nozzle_target_temper: 0,
           bed_target_temper: 0,
         });
+        this.unload();
       }
     }
     this.patch(next);
@@ -130,6 +135,7 @@ export class DemoLink implements PrinterLink {
         nozzle_target_temper: 0,
         bed_target_temper: 0,
       });
+      this.unload();
     } else if (c.print?.command === 'gcode_line') {
       this.applyGcode(String(c.print.param));
     } else if (c.print?.command === 'ams_filament_setting') {
@@ -144,6 +150,12 @@ export class DemoLink implements PrinterLink {
       this.patch({ ams: { tray_now: String(t === 255 ? 255 : t) } });
     }
     return true;
+  }
+
+  /** Like an X1 at the end of a print: the filament goes back into the AMS. */
+  private unload() {
+    const now = String((this.raw as any).print?.ams?.tray_now ?? '255');
+    if (now !== '255') this.patch({ ams: { tray_now: '255', tray_pre: now, tray_tar: '255' } });
   }
 
   private applyGcode(src: string) {

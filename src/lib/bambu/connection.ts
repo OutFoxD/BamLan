@@ -8,6 +8,7 @@ import { MqttClient, MqttError } from '../net/mqtt';
 import { Command, cmd } from './commands';
 import { DEFAULT_HOLD_MS, Hold } from './holds';
 import { modelFromProductName, modelFromSerial, PrinterModel } from './models';
+import { applyJobFilament } from './jobFilament';
 import { mergeReport, normalize, PrinterStatus, RawReport } from './state';
 
 export type { Hold } from './holds';
@@ -302,7 +303,7 @@ export class PrinterConnection implements PrinterLink {
         .map((m: any) => `${m?.name}${m?.product_name ? `="${m.product_name}"` : ''}${m?.hw_ver ? ` hw ${m.hw_ver}` : ''}`)
         .join(', ');
       dbg('mqtt', `${this.config.name}: get_version product "${product}" -> model ${detected ?? 'unknown'}; modules: ${modules}`);
-      if (this.reported) this.reported = normalize(this.raw, this.version);
+      if (this.reported) this.reported = applyJobFilament(this.config.id, normalize(this.raw, this.version));
       this.publishPrinter({ detectedModel: detected });
       return;
     }
@@ -324,7 +325,7 @@ export class PrinterConnection implements PrinterLink {
     this.flushTimer = setTimeout(
       () => {
         this.flushTimer = undefined;
-        this.reported = normalize(this.raw, this.version);
+        this.reported = applyJobFilament(this.config.id, normalize(this.raw, this.version));
         const p = this.flushPatch;
         this.flushPatch = {};
         this.publishPrinter(p);

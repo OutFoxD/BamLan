@@ -6,10 +6,12 @@ import { useSyncExternalStore } from 'react';
 
 import { ConnSnapshot, PrinterConfig, PrinterConnection, PrinterLink } from '@/lib/bambu/connection';
 import { DemoLink } from '@/lib/bambu/demo';
+import { forgetJobMemory, loadJobMemories } from '@/lib/bambu/jobFilament';
 import { openTls } from '@/lib/net/tls';
 import { prefs, secrets } from './storage';
 
 const KEY = 'bamlan.printers.v1';
+const JOB_FILAMENT_KEY = 'bamlan.jobFilament.v1';
 const codeKey = (id: string) => `bamlan.code.${id}`;
 
 type Listener = () => void;
@@ -36,6 +38,15 @@ class PrinterStore {
 
   async load() {
     if (this.loaded) return;
+    // Which tray each printer's job used, so finished jobs keep their filament colour.
+    try {
+      const saved = await prefs.getItem(JOB_FILAMENT_KEY);
+      loadJobMemories(saved ? JSON.parse(saved) : {}, (all) => {
+        void prefs.setItem(JOB_FILAMENT_KEY, JSON.stringify(all)).catch(() => {});
+      });
+    } catch {
+      loadJobMemories({}, () => {});
+    }
     try {
       const raw = await prefs.getItem(KEY);
       const list: Omit<PrinterConfig, 'accessCode'>[] = raw ? JSON.parse(raw) : [];
@@ -76,6 +87,7 @@ class PrinterStore {
     this.links.get(id)?.stop();
     this.links.delete(id);
     this.configs = this.configs.filter((c) => c.id !== id);
+    forgetJobMemory(id);
     await secrets.remove(codeKey(id)).catch(() => {});
     await this.persist();
     this.emit();

@@ -1,6 +1,9 @@
 import type { ConnSnapshot } from './bambu/connection';
+import { filamentColor } from './bambu/jobFilament';
 import type { JobState, PrinterStatus, Tray } from './bambu/state';
 import { C, accentFor } from '@/theme/tokens';
+
+export { filamentColor };
 
 export function duration(min: number): string {
   if (min <= 0) return '0 min';
@@ -41,9 +44,9 @@ export function activeTray(p: PrinterStatus | null): Tray | null {
  * The colour of the filament being printed (for the progress column), whatever the
  * accent setting; the job's state colour if the printer doesn't say.
  */
+/** The progress column: the filament colour in every state, the state colour if unknown. */
 export function progressColor(snap: ConnSnapshot): string {
-  const c = activeTray(snap.printer)?.color;
-  return c && /^#[0-9A-Fa-f]{6}$/.test(c) ? c : jobColor(snap);
+  return filamentColor(snap.printer) ?? jobColor(snap);
 }
 
 /** Colour that represents the job right now. */
@@ -53,7 +56,7 @@ export function jobColor(snap: ConnSnapshot): string {
   if (p.state === 'paused') return C.paused;
   if (p.state === 'failed' || p.printError) return C.danger;
   if (p.state === 'finished') return C.done;
-  return accentFor(activeTray(p)?.color);
+  return accentFor(filamentColor(p));
 }
 
 /** One short line describing the connection, or null when all is well. */

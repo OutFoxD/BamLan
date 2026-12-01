@@ -33,6 +33,12 @@ export interface Tray {
   tagged: boolean;
 }
 
+/** Where a tray sits: an AMS unit and slot, or the external spool (amsId 255). */
+export interface TrayRef {
+  amsId: number;
+  slot: number;
+}
+
 export interface AmsUnit {
   id: number;
   temp: number | null;
@@ -63,6 +69,17 @@ export interface PrinterStatus {
   light: boolean | null;
   ams: AmsUnit[];
   external: Tray | null;
+  /** The tray the printer is about to load (`tray_tar`) and the one it had before (`tray_pre`). */
+  trayTarget: TrayRef | null;
+  trayPrevious: TrayRef | null;
+  /**
+   * The tray this job prints with, or last printed with once the printer unloaded it
+   * (X1 printers pull the filament back at the end). Set by `jobFilament.ts`, which
+   * remembers it across reports; normalize only guesses from this report.
+   */
+  jobTray: TrayRef | null;
+  /** That tray's colour when it was last seen, for when the tray is gone or emptied. */
+  jobFilament: string | null;
   hms: HmsItem[];
   printError: string | null;
   wifi: string | null;
@@ -285,6 +302,15 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
   });
   ams.sort((a, b) => a.id - b.id);
   const external = isObj(p.vt_tray) ? trayFrom({ ...p.vt_tray, id: 0 }, 255, activeGlobal) : null;
+  const refAt = (raw: unknown): TrayRef | null => {
+    const g = num(raw, 255);
+    if (g === 255) return null;
+    if (g === 254) return external && !external.empty ? { amsId: 255, slot: 0 } : null;
+    const t = ams.flatMap((u) => u.trays).find((x) => x.amsId * 4 + x.slot === g);
+    return t && !t.empty ? { amsId: t.amsId, slot: t.slot } : null;
+  };
+  const trayTarget = refAt(amsRoot.tray_tar);
+  const trayPrevious = refAt(amsRoot.tray_pre);
 
   // Lights
   let light: boolean | null = null;
@@ -346,6 +372,10 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
     light,
     ams,
     external,
+    trayTarget,
+    trayPrevious,
+    jobTray: null,
+    jobFilament: null,
     hms,
     printError,
     wifi: typeof p.wifi_signal === 'string' ? p.wifi_signal : null,
@@ -359,4 +389,11 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
 
 export function isActive(s: JobState) {
   return s === 'printing' || s === 'paused' || s === 'preparing';
+}
+
+/** The tray at `ref`, if the printer still reports it. */
+export function trayAt(p: PrinterStatus, ref: TrayRef | null): Tray | null {
+  if (!ref) return null;
+  if (ref.amsId === 255) return p.external;
+  return p.ams.find((u) => u.id === ref.amsId)?.trays.find((t) => t.slot === ref.slot) ?? null;
 }
