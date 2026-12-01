@@ -15,62 +15,35 @@ import { Toast, useToast } from '@/components/Toast';
 import { Txt } from '@/components/ui';
 import { dbg, dbgError } from '@/lib/debug';
 import { downloadModel, isModelName, saveModel } from '@/lib/files/local';
+import { INJECT, MODEL_URL, nameFrom, PRINTABLES_HOME as HOME } from '@/lib/printables';
 import { C, S, themedStyles, useTheme } from '@/theme/tokens';
-
-const HOME = 'https://www.printables.com/';
-const MODEL_URL = /\.(stl|3mf|obj|step|stp|gcode|bgcode|zip)(\?|#|$)/i;
-
-/**
- * Catches clicks on download links before the page acts on them: direct model files go
- * to onShouldStartLoadWithRequest anyway; blob: links (made in the page) are read here.
- */
-const INJECT = `(function () {
-  if (window.__bamlan) return; window.__bamlan = 1;
-  var post = function (m) { window.ReactNativeWebView.postMessage(JSON.stringify(m)); };
-  document.addEventListener('click', function (e) {
-    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-    if (!a) return;
-    var href = a.href || '';
-    if (href.indexOf('blob:') === 0) {
-      e.preventDefault(); e.stopPropagation();
-      fetch(href).then(function (r) { return r.blob(); }).then(function (b) {
-        if (b.size > 60 * 1024 * 1024) { post({ t: 'error', message: 'too big' }); return; }
-        var fr = new FileReader();
-        fr.onload = function () { post({ t: 'blob', name: a.download || 'model', data: String(fr.result).split(',')[1] }); };
-        fr.readAsDataURL(b);
-      });
-    }
-  }, true);
-})(); true;`;
-
-function nameFrom(url: string): string {
-  try {
-    const u = new URL(url);
-    const last = decodeURIComponent(u.pathname.split('/').pop() || '');
-    return last || 'model';
-  } catch {
-    return 'model';
-  }
-}
 
 export default function Printables() {
   useTheme();
   const web = useRef<WebView<object>>(null);
   const toast = useToast();
-  const [nav, setNav] = useState<{ back: boolean; forward: boolean; title: string }>({ back: false, forward: false, title: '' });
+  const [nav, setNav] = useState<{ back: boolean; forward: boolean; title: string }>({
+    back: false,
+    forward: false,
+    title: '',
+  });
   const [busy, setBusy] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
+  const userAgent = useRef<string | null>(null);
+  const chunks = useRef(new Map<string, string[]>());
+  const allowOnce = useRef(new Set<string>());
 
-  const save = async (fn: () => Promise<{ name: string }>, label: string) => {
+  const save = async (fn: () => Promise<{ name: string }>, label: string, onFail?: () => void) => {
     setBusy(label);
     try {
       const f = await fn();
       dbg('printables', `saved ${f.name}`);
       setSaved((n) => n + 1);
-      toast.show(`Saved ${f.name}`);
+      toast.show(`Saved ${f.name}. It’s in your models.`);
     } catch (e) {
       dbgError('printables', 'download', e);
-      toast.show('The download didn’t get through. Try again.');
+      if (onFail) onFail();
+      else toast.show('The download didn’t get through. Try again.');
     } finally {
       setBusy(null);
     }
@@ -78,10 +51,13 @@ export default function Printables() {
 
   const onShouldStart = (req: ShouldStartLoadRequest) => {
     const url = req.url;
+    if (allowOnce.current.delete(url)) return true; // last resort: the WebView saves it to Downloads
     if (MODEL_URL.test(url) && /^https:/.test(url)) {
+      // Fetched inside the page, which has the cookies the file server wants.
       const name = nameFrom(url);
       dbg('printables', `download ${name}`);
-      void save(() => downloadModel(url, isModelName(name) ? name : `${name}.stl`), name);
+      setBusy(name);
+      web.current?.injectJavaScript(`window.__bamlanGrab(${JSON.stringify(url)}, ${JSON.stringify(name)}); true;`);
       return false;
     }
     // Keep links to other sites out of BamLan: Printables only.
@@ -94,16 +70,54 @@ export default function Printables() {
   };
 
   const onMessage = (e: WebViewMessageEvent) => {
-    let m: { t: string; name?: string; data?: string; message?: string };
+    let m: {
+      t: string;
+      id?: string;
+      name?: string;
+      data?: string;
+      last?: boolean;
+      message?: string;
+      url?: string;
+      ua?: string;
+    };
     try {
       m = JSON.parse(e.nativeEvent.data);
     } catch {
       return;
     }
-    if (m.t === 'blob' && m.data) {
-      const name = m.name && isModelName(m.name) ? m.name : `${m.name || 'model'}.stl`;
-      void save(() => saveModel(name, base64ToBytes(m.data!)), name);
-    } else if (m.t === 'error') toast.show('That file is too big to save here.');
+    if (m.t === 'ua' && m.ua) userAgent.current = m.ua;
+    else if (m.t === 'log' && m.message) dbg('printables', m.message);
+    else if (m.t === 'chunk' && m.id) {
+      const parts = chunks.current.get(m.id) ?? [];
+      parts.push(m.data ?? '');
+      chunks.current.set(m.id, parts);
+      if (m.last) {
+        chunks.current.delete(m.id);
+        const name = m.name && isModelName(m.name) ? m.name : `${m.name || 'model'}.stl`;
+        void save(() => saveModel(name, base64ToBytes(parts.join(''))), name);
+      }
+    } else if (m.t === 'fetchfail' && m.url) {
+      // The page couldn't read it (cross-site rules): download it ourselves, as the browser.
+      dbg('printables', `page fetch failed (${m.message}), downloading directly`);
+      const url = m.url;
+      const name = m.name && isModelName(m.name) ? m.name : nameFrom(url);
+      const headers: Record<string, string> = { Referer: 'https://www.printables.com/' };
+      if (userAgent.current) headers['User-Agent'] = userAgent.current;
+      void save(
+        () => downloadModel(url, name, headers),
+        name,
+        () => {
+          // Refused again: let the WebView download it the browser way, into Downloads.
+          dbg('printables', 'direct download refused too, handing it to the browser');
+          allowOnce.current.add(url);
+          web.current?.injectJavaScript(`location.href = ${JSON.stringify(url)}; true;`);
+          toast.show('Saved to the phone’s Downloads. Open it with the folder button in Models.');
+        },
+      );
+    } else if (m.t === 'error') {
+      setBusy(null);
+      toast.show(m.message ?? 'That didn’t work.');
+    }
   };
 
   return (
@@ -118,8 +132,14 @@ export default function Printables() {
         close
         right={
           <View style={{ flexDirection: 'row' }}>
-            {nav.back ? <IconButton icon="arrow-left" label="Back a page" onPress={() => web.current?.goBack()} /> : null}
-            <IconButton icon="cube-outline" label={`Your models${saved ? `, ${saved} new` : ''}`} onPress={() => router.replace('/models')} />
+            {nav.back ? (
+              <IconButton icon="arrow-left" label="Back a page" onPress={() => web.current?.goBack()} />
+            ) : null}
+            <IconButton
+              icon="cube-outline"
+              label={`Your models${saved ? `, ${saved} new` : ''}`}
+              onPress={() => router.replace('/models')}
+            />
           </View>
         }
       />
@@ -134,10 +154,13 @@ export default function Printables() {
           ref={web}
           source={{ uri: HOME }}
           style={{ flex: 1, backgroundColor: C.base }}
+          injectedJavaScriptBeforeContentLoaded={INJECT}
           injectedJavaScript={INJECT}
           onMessage={onMessage}
           onShouldStartLoadWithRequest={onShouldStart}
-          onNavigationStateChange={(n: WebViewNavigation) => setNav({ back: n.canGoBack, forward: n.canGoForward, title: n.title ?? '' })}
+          onNavigationStateChange={(n: WebViewNavigation) =>
+            setNav({ back: n.canGoBack, forward: n.canGoForward, title: n.title ?? '' })
+          }
           setSupportMultipleWindows={false}
           startInLoadingState
           renderLoading={() => (

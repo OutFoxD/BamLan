@@ -15,7 +15,7 @@ import { deleteModel, listModels, ModelFile, pickModel, share } from '@/lib/file
 import { formatBytes } from '@/lib/format';
 import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
 
-const sliceable = (name: string) => /\.(stl|3mf)$/i.test(name);
+const sliceable = (name: string) => /\.(stl|3mf|gcode)$/i.test(name);
 
 export default function Models() {
   useTheme();
@@ -32,7 +32,10 @@ export default function Models() {
 
   const open = (m: ModelFile) => {
     if (!sliceable(m.name)) {
-      Alert.alert('Can’t slice this file', 'BamLan slices STL and 3MF files. You can share this one to another app.');
+      Alert.alert(
+        'Can’t use this file here',
+        'BamLan slices STL and 3MF files and prints ready-made .gcode. You can share this one to another app.',
+      );
       return;
     }
     router.push({ pathname: '/slice', params: { uri: m.uri, name: m.name } });
@@ -81,8 +84,8 @@ export default function Models() {
           <Panel style={{ gap: S.s }}>
             <Txt v="title">No models yet</Txt>
             <Txt v="small" color={C.muted}>
-              Download STL or 3MF files on Printables, or open one from your phone with the folder button. Then slice
-              them for your A1 mini.
+              Download STL or 3MF files on Printables, or G-code that Printables’ EasyPrint sliced for your Bambu
+              printer. Or open a file from your phone with the folder button.
             </Txt>
           </Panel>
         ) : (
@@ -97,7 +100,17 @@ export default function Models() {
               }}
               style={({ pressed }) => [styles.row, pressed && { backgroundColor: C.raised }]}
             >
-              <MaterialCommunityIcons name={sliceable(m.name) ? 'cube-outline' : 'file-outline'} size={24} color={C.muted} />
+              <MaterialCommunityIcons
+                name={
+                  /\.gcode$/i.test(m.name)
+                    ? 'printer-3d-nozzle-outline'
+                    : sliceable(m.name)
+                      ? 'cube-outline'
+                      : 'file-outline'
+                }
+                size={24}
+                color={C.muted}
+              />
               <View style={{ flex: 1, gap: 2 }}>
                 <Txt v="label" numberOfLines={2}>
                   {m.name}
@@ -107,7 +120,11 @@ export default function Models() {
                   {m.added ? `, ${new Date(m.added).toLocaleDateString()}` : ''}
                 </Txt>
               </View>
-              <IconButton icon="share-variant-outline" label={`Share ${m.name}`} onPress={() => void share(m, 'application/octet-stream').catch(() => {})} />
+              <IconButton
+                icon="share-variant-outline"
+                label={`Share ${m.name}`}
+                onPress={() => void share(m, 'application/octet-stream').catch(() => {})}
+              />
               <IconButton icon="trash-can-outline" label={`Delete ${m.name}`} onPress={() => remove(m)} />
             </Pressable>
           ))

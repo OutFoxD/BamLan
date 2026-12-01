@@ -66,7 +66,7 @@ export const isModelName = (name: string) => /\.(stl|3mf|obj|step|stp|gcode|bgco
 export function listModels(): ModelFile[] {
   return [];
 }
-export async function downloadModel(_url: string, _name: string): Promise<ModelFile> {
+export async function downloadModel(_url: string, _name: string, _headers?: Record<string, string>): Promise<ModelFile> {
   throw unsupported();
 }
 export async function saveModel(_name: string, _bytes: Uint8Array): Promise<ModelFile> {

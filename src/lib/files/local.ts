@@ -105,9 +105,9 @@ export function listModels(): ModelFile[] {
 }
 
 /** Downloads a model into the models folder (a name taken already gets " (2)"). */
-export async function downloadModel(url: string, name: string): Promise<ModelFile> {
+export async function downloadModel(url: string, name: string, headers?: Record<string, string>): Promise<ModelFile> {
   const target = freeName(modelsDir(), safeName(name));
-  const f = await File.downloadFileAsync(url, target);
+  const f = await File.downloadFileAsync(url, target, headers ? { headers } : undefined);
   return { uri: f.uri, name: f.name, size: f.size ?? 0, added: Date.now() };
 }
 

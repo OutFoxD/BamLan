@@ -15,14 +15,24 @@ import { EngineMessage, KiriEngine, KiriEngineHandle } from '@/components/KiriEn
 import { Bar, Btn, Panel, tap, Txt } from '@/components/ui';
 import { cmd } from '@/lib/bambu/commands';
 import type { PrinterConfig } from '@/lib/bambu/connection';
-import { modelFromSerial } from '@/lib/bambu/models';
+import { modelFromSerial, PrinterModel } from '@/lib/bambu/models';
 import { isActive } from '@/lib/bambu/state';
 import { dbg, dbgError, describeError } from '@/lib/debug';
 import { openReader, readFileBytes, saveSliced } from '@/lib/files/local';
 import { duration, formatBytes } from '@/lib/format';
 import { kiriStats, packGcode3mf, PRINTER_MODEL_ID } from '@/lib/slicer/gcode3mf';
-import { a1MiniDevice, checkGcode, DEFAULT_SLICE, Material, processFor, Quality, SliceOptions } from '@/lib/slicer/kiri';
+import {
+  a1MiniDevice,
+  checkGcode,
+  DEFAULT_SLICE,
+  Material,
+  processFor,
+  Quality,
+  SliceOptions,
+} from '@/lib/slicer/kiri';
+import { GCODE_TARGETS, gcodeInfo } from '@/lib/slicer/gcodeInfo';
 import { slicedInfo, stlFor } from '@/lib/slicer/mesh';
+import { strFromU8 } from 'fflate';
 import { printers, useLink, usePrinterConfigs, useSnapshot } from '@/store/printers';
 import { sdCardFor } from '@/store/sdcard';
 import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
@@ -42,7 +52,8 @@ const STAGE: Record<string, string> = {
   export: 'Writing the G-code…',
 };
 
-const isA1Mini = (c: PrinterConfig) => (c.model ?? modelFromSerial(c.serial)) === 'A1MINI';
+const modelOf = (c: PrinterConfig): PrinterModel | undefined => c.model ?? modelFromSerial(c.serial);
+const isA1Mini = (c: PrinterConfig) => modelOf(c) === 'A1MINI';
 
 function toBase64(bytes: Uint8Array): string {
   let bin = '';
@@ -50,18 +61,20 @@ function toBase64(bytes: Uint8Array): string {
   return globalThis.btoa(bin);
 }
 
-const fileTitle = (name: string) => name.replace(/\.(gcode\.3mf|3mf|stl)$/i, '');
-const cardName = (name: string) => `bamlan-${fileTitle(name).replace(/[^\w-]+/g, '_').slice(0, 40)}.gcode.3mf`;
+const fileTitle = (name: string) => name.replace(/\.(gcode\.3mf|3mf|stl|gcode)$/i, '');
+const cardName = (name: string) =>
+  `bamlan-${fileTitle(name)
+    .replace(/[^\w-]+/g, '_')
+    .slice(0, 40)}.gcode.3mf`;
 
 export default function Slice() {
   useTheme();
   const insets = useSafeAreaInsets();
   const { uri, name } = useLocalSearchParams<{ uri: string; name: string }>();
   const configs = usePrinterConfigs();
+  const isGcode = /\.gcode$/i.test(name);
   const minis = configs.filter((c) => !c.demo && isA1Mini(c));
-  const [printerId, setPrinterId] = useState<string | null>(minis[0]?.id ?? null);
-  const link = useLink(printerId ?? '');
-  const snap = useSnapshot(link);
+  const [pickedId, setPrinterId] = useState<string | null>(null);
   const engine = useRef<KiriEngineHandle>(null);
   const [ready, setReady] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
@@ -89,9 +102,26 @@ export default function Slice() {
   }, [bytes, name]);
   const slicedForMini = sliced?.printerModelId === PRINTER_MODEL_ID.A1MINI;
 
+  // Ready-made G-code (Prusa EasyPrint, Bambu Studio…): which printer it's for, and checks.
+  const gcode = useMemo(() => {
+    if (!isGcode || !bytes) return null;
+    const text = strFromU8(bytes);
+    const info = gcodeInfo(text);
+    const target = info.model ? GCODE_TARGETS[info.model] : undefined;
+    return { text, info, target, problems: target ? checkGcode(text, target.bed, true) : [] };
+  }, [isGcode, bytes]);
+  const candidates = isGcode
+    ? configs.filter((c) => !c.demo && !!gcode?.info.model && modelOf(c) === gcode.info.model)
+    : minis;
+  // The printer: the one picked, if it fits this file, else the first that does.
+  const printerId = candidates.some((c) => c.id === pickedId) ? pickedId : (candidates[0]?.id ?? null);
+  const link = useLink(printerId ?? '');
+  const snap = useSnapshot(link);
+
   const onEngine = (m: EngineMessage) => {
     if (m.t === 'ready') setReady(true);
-    else if (m.t === 'progress') setStep((s) => (s.s === 'slicing' ? { s: 'slicing', stage: STAGE[m.stage] ?? s.stage } : s));
+    else if (m.t === 'progress')
+      setStep((s) => (s.s === 'slicing' ? { s: 'slicing', stage: STAGE[m.stage] ?? s.stage } : s));
     else if (m.t === 'gcode') {
       const stats = kiriStats(m.gcode);
       setStep({ s: 'sliced', gcode: m.gcode, ...stats, problems: checkGcode(m.gcode) });
@@ -116,7 +146,10 @@ export default function Slice() {
   const online = snap.status === 'online';
 
   /** Copies the project to the card and starts it. */
-  const send = async (project: Uint8Array) => {
+  const send = async (
+    project: Uint8Array,
+    how: { sdcardInUrl: boolean; useAms: boolean } = { sdcardInUrl: true, useAms: false },
+  ) => {
     if (!printerId) return;
     const l = printers.link(printerId);
     if (!l) return;
@@ -126,17 +159,32 @@ export default function Slice() {
       setStep({ s: 'sending', bytes: 0, total: local.size });
       const reader = openReader(local);
       try {
-        await sdCardFor(l).upload('/' + file, reader.next, (b) => setStep({ s: 'sending', bytes: b, total: local.size }));
+        await sdCardFor(l).upload('/' + file, reader.next, (b) =>
+          setStep({ s: 'sending', bytes: b, total: local.size }),
+        );
       } finally {
         reader.close();
       }
       dbg('slicer', `copied ${file}, starting it`);
-      if (!l.send(cmd.projectFile(file, fileTitle(name), true))) throw new Error('The printer isn’t connected.');
+      if (!l.send(cmd.projectFile(file, fileTitle(name), how.sdcardInUrl, how.useAms)))
+        throw new Error('The printer isn’t connected.');
       setStep({ s: 'started' });
     } catch (e) {
       dbgError('slicer', 'send', e);
       setStep({ s: 'error', message: `Couldn’t send it to the printer: ${describeError(e)}` });
     }
+  };
+
+  const sendGcode = () => {
+    if (!gcode?.target) return;
+    const { info, target, text } = gcode;
+    const project = packGcode3mf(text, {
+      title: fileTitle(name),
+      printerModelId: target.id,
+      seconds: info.seconds ?? undefined,
+      filamentM: info.filamentM ?? undefined,
+    });
+    void send(project, { sdcardInUrl: target.sdcardInUrl, useAms: info.usesAms });
   };
 
   const sendSliced = () => {
@@ -154,7 +202,7 @@ export default function Slice() {
   return (
     <View style={styles.screen}>
       <Header
-        title="Slice for the A1 mini"
+        title={isGcode ? 'Print G-code' : 'Slice for the A1 mini'}
         subtitle={
           <Txt v="small" color={C.muted} numberOfLines={1}>
             {name}
@@ -163,17 +211,39 @@ export default function Slice() {
         }
         back
       />
-      <KiriEngine ref={engine} onMessage={onEngine} />
+      {isGcode ? null : <KiriEngine ref={engine} onMessage={onEngine} />}
       <ScrollView contentContainerStyle={{ padding: S.l, gap: S.m, paddingBottom: insets.bottom + S.xxl }}>
-        <Panel style={styles.note}>
-          <MaterialCommunityIcons name="flask-outline" size={20} color={C.paused} />
-          <Txt v="small" color={C.muted} style={{ flex: 1 }}>
-            Experimental. BamLan slices with Kiri:Moto and its own short start G-code: no bed levelling and no
-            nozzle wipe. Load the filament first, and watch the first layer.
-          </Txt>
-        </Panel>
+        {isGcode ? (
+          <GcodePanel
+            info={gcode?.info ?? null}
+            supported={!!gcode?.target}
+            problems={gcode?.problems ?? []}
+            printers={candidates}
+            printerId={printerId}
+            onPrinter={setPrinterId}
+            canSend={online && !busyPrinter && step.s === 'options'}
+            status={
+              !online
+                ? 'The printer isn’t connected.'
+                : busyPrinter
+                  ? 'The printer is busy. Send it when it’s done.'
+                  : null
+            }
+            onPrint={sendGcode}
+          />
+        ) : null}
 
-        {minis.length > 1 ? (
+        {isGcode ? null : (
+          <Panel style={styles.note}>
+            <MaterialCommunityIcons name="flask-outline" size={20} color={C.paused} />
+            <Txt v="small" color={C.muted} style={{ flex: 1 }}>
+              Experimental. BamLan slices with Kiri:Moto and its own short start G-code: no bed levelling and no nozzle
+              wipe. Load the filament first, and watch the first layer.
+            </Txt>
+          </Panel>
+        )}
+
+        {!isGcode && minis.length > 1 ? (
           <Panel style={{ gap: S.s }}>
             <Txt v="title">Printer</Txt>
             <Chips
@@ -183,7 +253,7 @@ export default function Slice() {
             />
           </Panel>
         ) : null}
-        {!minis.length ? (
+        {!isGcode && !minis.length ? (
           <Panel>
             <Txt v="body" color={C.muted}>
               Slicing works for the A1 mini for now. Add your A1 mini as a printer first.
@@ -207,7 +277,15 @@ export default function Slice() {
           </Panel>
         ) : null}
 
-        {step.s === 'options' || step.s === 'error' ? (
+        {isGcode && step.s === 'error' ? (
+          <Panel>
+            <Txt v="small" color={C.danger}>
+              {step.message}
+            </Txt>
+          </Panel>
+        ) : null}
+
+        {!isGcode && (step.s === 'options' || step.s === 'error') ? (
           <Panel style={{ gap: S.l }}>
             <Txt v="title">Settings</Txt>
             <Row label="Filament">
@@ -235,8 +313,18 @@ export default function Slice() {
                 onChange={(v) => setOpts({ ...opts, infill: Number(v) })}
               />
             </Row>
-            <Toggle label="Supports" note="Under overhangs steeper than 50°." value={opts.supports} onChange={(v) => setOpts({ ...opts, supports: v })} />
-            <Toggle label="Brim" note="Helps small or tall parts stick." value={opts.brim} onChange={(v) => setOpts({ ...opts, brim: v })} />
+            <Toggle
+              label="Supports"
+              note="Under overhangs steeper than 50°."
+              value={opts.supports}
+              onChange={(v) => setOpts({ ...opts, supports: v })}
+            />
+            <Toggle
+              label="Brim"
+              note="Helps small or tall parts stick."
+              value={opts.brim}
+              onChange={(v) => setOpts({ ...opts, brim: v })}
+            />
             {step.s === 'error' ? (
               <Txt v="small" color={C.danger}>
                 {step.message}
@@ -325,6 +413,91 @@ export default function Slice() {
   );
 }
 
+/** Ready-made G-code: what it's for, the checks, and Print. */
+function GcodePanel({
+  info,
+  supported,
+  problems,
+  printers,
+  printerId,
+  onPrinter,
+  canSend,
+  status,
+  onPrint,
+}: {
+  info: ReturnType<typeof gcodeInfo> | null;
+  supported: boolean;
+  problems: string[];
+  printers: PrinterConfig[];
+  printerId: string | null;
+  onPrinter: (id: string) => void;
+  canSend: boolean;
+  status: string | null;
+  onPrint: () => void;
+}) {
+  if (!info)
+    return (
+      <Panel>
+        <Txt v="small" color={C.muted}>
+          Reading the G-code…
+        </Txt>
+      </Panel>
+    );
+  const forWhat = info.printer ?? 'an unknown printer';
+  let blocker: string | null = null;
+  if (info.foreign) blocker = `This G-code is for ${forWhat}, not a Bambu printer, so BamLan won’t send it.`;
+  else if (!info.model) blocker = 'BamLan can’t tell which printer this G-code was sliced for, so it won’t send it.';
+  else if (!supported) blocker = `Printing G-code on the ${info.model} isn’t supported yet.`;
+  else if (!printers.length) blocker = `It was sliced for the ${forWhat}. Add that printer to BamLan first.`;
+  const chosen = printers.find((p) => p.id === printerId);
+  return (
+    <Panel style={{ gap: S.m }}>
+      <Txt v="title">Ready-made G-code</Txt>
+      <Txt v="small" color={C.muted}>
+        {info.slicer ? `Sliced with ${info.slicer}` : 'Sliced'} for {forWhat}.
+        {info.seconds ? ` About ${duration(Math.round(info.seconds / 60))}` : ''}
+        {info.filamentM ? `, ${info.filamentM.toFixed(1)} m of filament` : ''}
+        {info.seconds || info.filamentM ? '.' : ''}
+        {info.usesAms ? ' It picks the AMS slots itself.' : ''}
+      </Txt>
+      {printers.length > 1 ? (
+        <Chips
+          items={printers.map((c) => ({ id: c.id, label: c.name }))}
+          value={printerId ?? ''}
+          onChange={onPrinter}
+        />
+      ) : null}
+      {blocker ? (
+        <Txt v="small" color={C.danger}>
+          {blocker}
+        </Txt>
+      ) : null}
+      {!blocker
+        ? problems.map((p) => (
+            <Txt key={p} v="small" color={C.danger}>
+              {p}
+            </Txt>
+          ))
+        : null}
+      {!blocker && status ? (
+        <Txt v="small" color={C.muted}>
+          {status}
+        </Txt>
+      ) : null}
+      <Btn
+        kind="primary"
+        label={chosen ? `Print on ${chosen.name}` : 'Print'}
+        disabled={!!blocker || !!problems.length || !canSend || !chosen}
+        onPress={onPrint}
+      />
+      <Txt v="small" color={C.faint}>
+        BamLan checks that it stays on the bed, packs it for the printer, copies it to the SD card and starts it. Load
+        the filament first.
+      </Txt>
+    </Panel>
+  );
+}
+
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <View style={{ gap: S.s }}>
@@ -334,7 +507,15 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function Chips({ items, value, onChange }: { items: { id: string; label: string }[]; value: string; onChange: (id: string) => void }) {
+function Chips({
+  items,
+  value,
+  onChange,
+}: {
+  items: { id: string; label: string }[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
   return (
     <View style={styles.chips}>
       {items.map((it) => {
@@ -360,7 +541,17 @@ function Chips({ items, value, onChange }: { items: { id: string; label: string 
   );
 }
 
-function Toggle({ label, note, value, onChange }: { label: string; note: string; value: boolean; onChange: (v: boolean) => void }) {
+function Toggle({
+  label,
+  note,
+  value,
+  onChange,
+}: {
+  label: string;
+  note: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+}) {
   return (
     <View style={styles.toggle}>
       <View style={{ flex: 1, gap: 2 }}>

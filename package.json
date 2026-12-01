@@ -66,7 +66,8 @@
     "bump": "node scripts/bump-version.mjs",
     "test:update": "tsx test/update.test.ts",
     "test:filament": "tsx test/filament.test.ts",
-    "test:slicer": "tsx test/slicer.test.ts"
+    "test:slicer": "tsx test/slicer.test.ts",
+    "test:printables": "tsx test/printables.test.ts"
   },
   "license": "PolyForm-Noncommercial-1.0.0",
   "private": true

@@ -41,6 +41,12 @@ the work in progress and how to continue it.
 - [x] 3 Kiri:Moto A1 mini (`src/app/slice.tsx`, `src/lib/slicer/*`, `src/components/KiriEngine.tsx`)
 - [x] 4 build: v1.1.11 released (APK 16.4 MB); waiting for the user's test results (see "Untested on hardware")
 
+### 2026-12-01 20:30 feedback and fixes (1.1.12)
+- Printables STL download got HTTP 403 (our own download, outside the browser); EasyPrint's
+  G-code never arrived (made in the page as a blob). Now fetched inside the page; see AGENTS.
+- New: print ready-made G-code (EasyPrint can slice for the A1 mini and X1C) from Models.
+- The A1 mini was unreachable (EHOSTUNREACH at 192.168.188.130): off or a new IP.
+
 ### Untested on hardware (ask the user, read the Debug log tags `printables`, `slicer`)
 - Printables download catching: navigations to model files (`onShouldStartLoadWithRequest`) and
   blob: links. If downloads still land in the phone's Downloads, log the URLs Printables uses

@@ -45,7 +45,7 @@ export const cmd = {
    * URL (file:///sdcard/…); X1 and P1 treat it as the root (ftp:///…). The G-code has no
    * calibration switches of its own, so the flags only matter for Bambu-sliced files.
    */
-  projectFile: (fileName: string, title: string, sdcardInUrl: boolean): Command => ({
+  projectFile: (fileName: string, title: string, sdcardInUrl: boolean, useAms = false): Command => ({
     print: {
       sequence_id: nextSeq(),
       command: 'project_file',
@@ -63,7 +63,7 @@ export const cmd = {
       flow_cali: false,
       vibration_cali: false,
       layer_inspect: false,
-      use_ams: false,
+      use_ams: useAms,
       ams_mapping: '',
     },
   }),

@@ -145,8 +145,13 @@ export function processFor(o: SliceOptions) {
   };
 }
 
-/** A problem that keeps a G-code file from going to the printer. */
-export function checkGcode(gcode: string, bed = A1MINI_BED): string[] {
+/**
+ * A problem that keeps a G-code file from going to the printer. Our own slices are held
+ * to the bed exactly and may not change tools. Files from other slicers (`external`) may
+ * move up to 30 mm past the bed (Bambu wipe and purge spots) and change AMS slots.
+ */
+export function checkGcode(gcode: string, bed = A1MINI_BED, external = false): string[] {
+  const margin = external ? 30 : 1;
   const problems: string[] = [];
   let x = 0;
   let y = 0;
@@ -187,14 +192,14 @@ export function checkGcode(gcode: string, bed = A1MINI_BED): string[] {
       z += nz ?? 0;
     }
     if (nx !== null || ny !== null) moves++;
-    if (x < -1 || x > bed.x + 1) outX++;
-    if (y < -1 || y > bed.y + 1) outY++;
+    if (x < -margin || x > bed.x + margin) outX++;
+    if (y < -margin || y > bed.y + margin) outY++;
     maxZ = Math.max(maxZ, z);
   }
   if (!moves) problems.push('The G-code has no moves.');
-  if (outX || outY) problems.push('Some moves are outside the A1 mini’s bed.');
-  if (maxZ > bed.z + 1) problems.push('The part is taller than the A1 mini can print.');
-  if (tools) problems.push('The G-code changes tools, which could make the AMS lite switch spools.');
+  if (outX || outY) problems.push('Some moves are outside the printer’s bed. Was it sliced for another printer?');
+  if (maxZ > bed.z + 1) problems.push('The part is taller than the printer can print.');
+  if (tools && !external) problems.push('The G-code changes tools, which could make the AMS lite switch spools.');
   if (hot > 300) problems.push('A nozzle temperature above 300° is set.');
   return problems;
 }
