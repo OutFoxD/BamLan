@@ -7,9 +7,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Header } from '@/components/Header';
 import { Btn, Panel, tap, Txt } from '@/components/ui';
 import { setAppearance } from '@/store/appearance';
+import {
+  checkForUpdate,
+  installNow,
+  openInstallPermission,
+  selfUpdating,
+  setAutoUpdate,
+  useAppUpdate,
+  useUpdateSettings,
+} from '@/store/appUpdate';
 import { NotifySettings, setNotifySettings, useNotifySettings } from '@/store/notifySettings';
 import { refreshPrintWatch, sendTestNotification } from '@/store/printWatch';
-import { versionLabel } from '@/lib/appVersion';
+import { appVersion, versionLabel } from '@/lib/appVersion';
+import { formatBytes } from '@/lib/format';
+import { noteLines } from '@/lib/update/releases';
 import { C, Palette, R, S, THEMES, themedStyles, useTheme } from '@/theme/tokens';
 
 import { background } from '../../modules/bamlan-background';
@@ -80,6 +91,8 @@ export default function Settings() {
         </Panel>
 
         <NotificationsPanel />
+
+        {selfUpdating ? <UpdatesPanel /> : null}
 
         <Pressable
           accessibilityRole="button"
@@ -205,6 +218,95 @@ function NotificationsPanel() {
           {testResult ?? 'Uses a photo from the first connected printer. Taking it can take a few seconds.'}
         </Txt>
       </View>
+    </Panel>
+  );
+}
+
+function checkedText(at: number): string {
+  const d = new Date(at);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return sameDay ? `today at ${time}` : `${d.toLocaleDateString()} at ${time}`;
+}
+
+function UpdatesPanel() {
+  const u = useAppUpdate();
+  const s = useUpdateSettings();
+  const update = 'update' in u ? u.update : undefined;
+  const notes = update && (u.step === 'ready' || u.step === 'permission') ? noteLines(update.notes) : [];
+
+  let status: string;
+  switch (u.step) {
+    case 'idle':
+      status = s.lastCheck
+        ? `BamLan ${appVersion}. Last checked ${checkedText(s.lastCheck)}.`
+        : `BamLan ${appVersion}. Not checked yet.`;
+      break;
+    case 'checking':
+      status = 'Checking GitHub for a newer version…';
+      break;
+    case 'current':
+      status = `BamLan ${appVersion} is the newest version. Checked ${checkedText(u.checkedAt)}.`;
+      break;
+    case 'downloading':
+      status = `Downloading BamLan ${u.update.version}: ${formatBytes(u.bytes)} of ${formatBytes(u.total)}`;
+      break;
+    case 'ready':
+      status = `BamLan ${u.update.version} is downloaded and ready to install. You have ${appVersion}.`;
+      break;
+    case 'permission':
+      status = `BamLan ${u.update.version} is downloaded. Android needs your OK before BamLan can install its own updates: turn on “Allow from this source”, then come back.`;
+      break;
+    case 'installing':
+      status = `Installing BamLan ${u.update.version}. Confirm on Android’s screen; BamLan closes and updates.`;
+      break;
+    case 'error':
+      status = u.message;
+      break;
+  }
+
+  return (
+    <Panel style={{ gap: S.l }}>
+      <Txt v="title">App updates</Txt>
+      <View style={{ gap: S.s }}>
+        <Txt v="small" color={u.step === 'error' ? C.danger : C.muted}>
+          {status}
+        </Txt>
+        {notes.length ? (
+          <View style={{ gap: 2 }}>
+            {notes.map((line, i) => (
+              <Txt key={i} v="small" color={C.muted}>
+                • {line}
+              </Txt>
+            ))}
+          </View>
+        ) : null}
+      </View>
+      {u.step === 'ready' ? <Btn label={`Install ${u.update.version}`} kind="primary" onPress={installNow} /> : null}
+      {u.step === 'permission' ? (
+        <Btn label="Allow installing updates" kind="primary" onPress={openInstallPermission} />
+      ) : null}
+      {u.step === 'idle' || u.step === 'current' || u.step === 'checking' || u.step === 'error' ? (
+        <Btn
+          label={u.step === 'error' ? 'Try again' : 'Check now'}
+          busy={u.step === 'checking'}
+          onPress={() => void checkForUpdate(true)}
+        />
+      ) : null}
+      {update?.page ? (
+        <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(update.page!)}>
+          <Txt v="small" color={C.text}>
+            See what’s new in {update.version} on GitHub
+          </Txt>
+        </Pressable>
+      ) : null}
+      <View style={styles.divider} />
+      <ToggleRow
+        label="Update automatically"
+        note="Checks GitHub when BamLan starts, downloads a newer version and installs it. Android asks you to confirm."
+        value={s.auto}
+        onChange={setAutoUpdate}
+      />
     </Panel>
   );
 }

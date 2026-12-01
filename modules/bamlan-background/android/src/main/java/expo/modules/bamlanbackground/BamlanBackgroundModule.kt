@@ -3,6 +3,7 @@ package expo.modules.bamlanbackground
 import android.content.Context
 import android.util.Base64
 import com.facebook.react.bridge.ReactContext
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -66,6 +67,27 @@ class BamlanBackgroundModule : Module() {
     /** One H.264 keyframe (Annex-B, base64) to a JPEG file. */
     AsyncFunction("keyframeToJpeg") { base64: String, outPath: String ->
       return@AsyncFunction H264Snapshot.decode(Base64.decode(base64, Base64.DEFAULT), outPath)
+    }
+
+    // App updates (GitHub builds only; see Updater.kt).
+
+    Function("canInstallPackages") {
+      return@Function Updater.canInstall(context)
+    }
+
+    Function("openInstallSettings") {
+      Updater.openSettings(context)
+    }
+
+    /** Resolves "installed", "cancelled" or "failed: <reason>". */
+    AsyncFunction("installApk") { path: String, sha256: String?, promise: Promise ->
+      Updater.activity = { appContext.currentActivity }
+      Updater.install(context, path, sha256) { result -> promise.resolve(result) }
+    }
+
+    /** Shows Android's install screen if it came while the app had no activity. */
+    Function("continueInstall") {
+      return@Function Updater.showPendingConfirm()
     }
   }
 

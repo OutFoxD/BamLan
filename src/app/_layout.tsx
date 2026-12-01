@@ -14,6 +14,7 @@ import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { loadAppearance } from '@/store/appearance';
+import { startAppUpdates } from '@/store/appUpdate';
 import { loadNotifySettings } from '@/store/notifySettings';
 import { printers } from '@/store/printers';
 import { startPrintWatch } from '@/store/printWatch';
@@ -43,6 +44,7 @@ export default function RootLayout() {
       printers.setActive(AppState.currentState !== 'background');
       startPrintWatch();
       setReady(true);
+      void startAppUpdates();
     });
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') printers.setActive(true);

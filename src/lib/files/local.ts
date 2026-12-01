@@ -63,6 +63,56 @@ export async function downloadFirmware(
 
 const doneMarker = (name: string, size: number) => `${name}.complete-${size}`;
 
+// ---------------------------------------------------------------------------
+// App updates
+
+/**
+ * Downloads an app update (an APK of `size` bytes) as `name`. A complete earlier
+ * download is reused; everything else in the folder (older updates, broken downloads)
+ * is removed first.
+ */
+export async function downloadAppUpdate(
+  url: string,
+  name: string,
+  size: number,
+  onProgress: (bytes: number, total: number) => void,
+  signal: AbortSignal,
+): Promise<LocalFile> {
+  const dir = folder('update');
+  const target = new File(dir, name);
+  if (target.exists && target.size === size) {
+    onProgress(size, size);
+    return asLocal(target, name);
+  }
+  dir.delete();
+  folder('update');
+  const task = File.createDownloadTask(url, target, {
+    signal,
+    onProgress: ({ bytesWritten, totalBytes }) => onProgress(bytesWritten, totalBytes > 0 ? totalBytes : size),
+  });
+  const done = await task.downloadAsync();
+  if (!done || signal.aborted) {
+    if (target.exists) target.delete();
+    throw new Error('Cancelled');
+  }
+  const file = new File(done.uri);
+  if (!file.exists || file.size !== size) {
+    if (file.exists) file.delete();
+    throw new Error('The download was incomplete.');
+  }
+  return asLocal(file, name);
+}
+
+/** Removes downloaded updates (after one was installed, or when updates are off). */
+export function clearAppUpdates() {
+  try {
+    const dir = new Directory(Paths.cache, 'update');
+    if (dir.exists) dir.delete();
+  } catch {
+    // nothing to remove
+  }
+}
+
 /** Reads a local file in chunks, for uploading it to the printer. */
 export function openReader(f: LocalFile, chunkSize = 128 * 1024) {
   const handle = new File(f.uri).open(FileMode.ReadOnly);

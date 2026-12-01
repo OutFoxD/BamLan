@@ -10,6 +10,7 @@ A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks
 - Firmware updates in LAN mode: checks Bambu Lab for the newest version and copies the offline package to the printer's microSD card (X1, X1E, P1, A1 series), then you start the update on the printer
 - SD card browser: timelapses and print files, open, share or delete them
 - Notifications (Android): print finished with a camera photo, failed or stopped, paused with the reason, the printer needs attention, lost connection, first layer done. While a print runs, BamLan stays connected in the background and shows the progress in a notification.
+- Updates itself (APK from GitHub releases): checks on start, downloads a newer version and hands it to Android's installer. Can be turned off in Settings. Not in Play Store builds.
 - Several printers at once, plus a built-in demo printer
 
 Built with Expo SDK 58, Expo Router and TypeScript.
@@ -41,6 +42,20 @@ npm start
 ```
 
 A standalone APK that doesn't need the dev server: `npx eas-cli@latest build -p android --profile preview`, or run the **Android APK** workflow on GitHub Actions (`.github/workflows/android-apk.yml`, needs an `EXPO_TOKEN` secret), which publishes the APK as a release. Run `npm run bump` first so each build has its own version.
+
+### Building the APK on your own computer
+
+`eas build --local` runs the same build as the GitHub workflow and signs it with the app's Expo-managed key, so the APK installs over one from GitHub. It needs Linux or macOS; on Windows use WSL2 (`wsl --install -d Ubuntu-24.04`) and keep the clone in the Linux home folder, not under `/mnt/c`.
+
+1. JDK 17, Node 22 and git (`sudo apt install -y openjdk-17-jdk-headless unzip git curl`, Node from NodeSource).
+2. Android SDK: unzip "Command line tools only" from developer.android.com/studio to `~/android/cmdline-tools/latest`, set `ANDROID_HOME=$HOME/android` and add `$ANDROID_HOME/cmdline-tools/latest/bin` to `PATH`, then `yes | sdkmanager --licenses && sdkmanager "platform-tools" "ndk;27.1.12297006"`.
+3. `npm ci`, `npx eas-cli@latest login`, `npm run bump` (commit and push it), then:
+
+```bash
+npx eas-cli@latest build -p android --profile preview --local --output bamlan.apk
+```
+
+The first build downloads about 3 GB (NDK, Gradle libraries); later ones reuse them. A local APK isn't published, so other phones only update to it once the same version is released on GitHub.
 
 `npm run web` opens a browser preview that only runs the demo printer, since browsers have no raw sockets either.
 

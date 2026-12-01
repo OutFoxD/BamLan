@@ -17,5 +17,15 @@ module.exports = ({ config }) => {
   const out = { ...config, extra: { ...config.extra, commit: commit() } };
   const base = process.env.BAMLAN_WEB_BASE;
   if (base) out.experiments = { ...config.experiments, baseUrl: base };
+  // Builds published on GitHub update themselves (src/store/appUpdate.ts). Set by eas.json's
+  // preview profile. Play Store builds must not: Play forbids apps that update themselves,
+  // so they get neither the flag nor the install permissions.
+  if (process.env.BAMLAN_SELF_UPDATE === '1') {
+    out.extra.selfUpdate = true;
+    out.android = {
+      ...config.android,
+      permissions: [...(config.android?.permissions ?? []), 'android.permission.REQUEST_INSTALL_PACKAGES'],
+    };
+  }
   return out;
 };

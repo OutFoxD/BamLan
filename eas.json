@@ -16,6 +16,9 @@
       "autoIncrement": true,
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "BAMLAN_SELF_UPDATE": "1"
       }
     },
     "production": {

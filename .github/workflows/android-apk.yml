@@ -3,7 +3,8 @@
 # from Expo with EXPO_TOKEN), so it installs over the app already on the phone.
 #
 # Needs the repository secret EXPO_TOKEN (expo.dev > Account settings > Access tokens).
-# Run: Actions > Android APK > Run workflow. The APK ends up as a release "BamLan <version>".
+# Run: Actions > Android APK > Run workflow. The APK ends up as a release "BamLan <version>",
+# which installed GitHub builds find and install on their next start (src/store/appUpdate.ts).
 # Bump the version first (npm run bump), so each build has its own.
 name: Android APK
 
@@ -26,6 +27,9 @@ jobs:
       NDK_VERSION: 27.1.12297006
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Full history and tags, for the release notes (commits since the last release).
+          fetch-depth: 0
 
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk/2[0-6]* || true
@@ -57,9 +61,30 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           # Shown next to the version in the app (app.config.js).
           EAS_BUILD_GIT_COMMIT_HASH: ${{ github.sha }}
+          # GitHub builds update themselves (also set by eas.json's preview profile).
+          BAMLAN_SELF_UPDATE: '1'
         run: >
           npx eas-cli@latest build --platform android --profile preview --local --non-interactive
           --output "bamlan-${{ steps.version.outputs.version }}.apk"
+
+      # The app shows the "- " lines of these notes next to an update (src/lib/update/releases.ts).
+      - name: Release notes
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          PREV=$(git describe --tags --abbrev=0 --match 'v*' --exclude "v$V" HEAD 2>/dev/null || true)
+          {
+            if [ -n "$PREV" ]; then
+              echo "Changes since ${PREV#v}:"
+              git log --no-merges --format='- %s' "$PREV..HEAD"
+            else
+              echo "Recent changes:"
+              git log --no-merges -10 --format='- %s'
+            fi
+            echo
+            echo "Preview build from commit ${GITHUB_SHA::7}. Built on GitHub Actions."
+          } > notes.md
+          cat notes.md
 
       - name: Release
         env:
@@ -68,4 +93,4 @@ jobs:
         run: |
           gh release delete "v$V" --yes --cleanup-tag 2>/dev/null || true
           gh release create "v$V" "bamlan-$V.apk" --prerelease --target "$GITHUB_SHA" \
-            --title "BamLan $V" --notes "Preview build from commit ${GITHUB_SHA::7}. Built on GitHub Actions."
+            --title "BamLan $V" --notes-file notes.md

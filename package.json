@@ -62,7 +62,8 @@
     "test:debug": "tsx test/debug.test.ts",
     "test:events": "tsx test/events.test.ts",
     "printer-messages": "node scripts/printer-messages.mjs",
-    "bump": "node scripts/bump-version.mjs"
+    "bump": "node scripts/bump-version.mjs",
+    "test:update": "tsx test/update.test.ts"
   },
   "license": "PolyForm-Noncommercial-1.0.0",
   "private": true

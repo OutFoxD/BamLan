@@ -27,7 +27,14 @@ type Native = {
   keyframeToJpeg(base64: string, outPath: string): Promise<boolean>;
   sampleColor(path: string, x: number, y: number, radius: number): Promise<string | null>;
   dominantColors(path: string, count: number): Promise<string[]>;
+  canInstallPackages(): boolean;
+  openInstallSettings(): void;
+  installApk(path: string, sha256: string | null): Promise<string>;
+  continueInstall(): boolean;
 };
+
+/** How an app update install ended. */
+export type InstallResult = { ok: true } | { ok: false; cancelled: boolean; message: string };
 
 const native = requireOptionalNativeModule<Native>('BamlanBackground');
 
@@ -124,5 +131,38 @@ export const background = {
     } catch {
       return [];
     }
+  },
+
+  // App updates. Only builds from GitHub have the install permission; see src/store/appUpdate.ts.
+
+  /** Whether Android lets BamLan install apps ("Install unknown apps"). */
+  canInstallPackages(): boolean {
+    return quiet(() => native?.canInstallPackages() ?? false, false);
+  },
+
+  /** Opens BamLan's "Install unknown apps" switch in Android's settings. */
+  openInstallSettings() {
+    quiet(() => native?.openInstallSettings(), undefined);
+  },
+
+  /**
+   * Hands a downloaded APK to Android's installer, which asks the user to confirm.
+   * A successful update ends this process, so `ok: true` is rarely seen.
+   */
+  async installApk(path: string, sha256?: string): Promise<InstallResult> {
+    if (!native) return { ok: false, cancelled: false, message: 'Updates install in the Android app.' };
+    try {
+      const r = await native.installApk(path, sha256 ?? null);
+      if (r === 'installed') return { ok: true };
+      if (r === 'cancelled') return { ok: false, cancelled: true, message: 'The update was cancelled.' };
+      return { ok: false, cancelled: false, message: r.replace(/^failed: /, '') };
+    } catch (e) {
+      return { ok: false, cancelled: false, message: e instanceof Error ? e.message : String(e) };
+    }
+  },
+
+  /** Shows Android's install screen if it arrived while the app was in the background. */
+  continueInstall(): boolean {
+    return quiet(() => native?.continueInstall() ?? false, false);
   },
 };

@@ -21,6 +21,18 @@ export async function downloadFirmware(
   throw unsupported();
 }
 
+export async function downloadAppUpdate(
+  _url: string,
+  _name: string,
+  _size: number,
+  _onProgress: (bytes: number, total: number) => void,
+  _signal: AbortSignal,
+): Promise<LocalFile> {
+  throw unsupported();
+}
+
+export function clearAppUpdates() {}
+
 export function openReader(
   _f: LocalFile,
   _chunkSize?: number,

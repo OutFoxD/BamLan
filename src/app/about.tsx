@@ -7,6 +7,7 @@ import { Panel, Txt } from '@/components/ui';
 import licenses from '@/generated/licenses.json';
 import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
 import { versionLabel } from '@/lib/appVersion';
+import { selfUpdating } from '@/store/appUpdate';
 
 type Pkg = { name: string; version: string; license: string; copyright: string };
 
@@ -109,8 +110,12 @@ export default function About() {
             BamLan has no servers, no accounts, no analytics and no ads, and it collects no data about you. It talks to
             the printers you add, directly over your local network. It only goes online when you open a printer’s
             Firmware screen: then it reads Bambu Lab’s wiki and download page for that model and, if you ask, downloads
-            the firmware from Bambu Lab. The printers’ addresses and serial numbers are stored on this phone; access
-            codes are kept in the phone’s encrypted storage. Removing a printer or the app deletes them.
+            the firmware from Bambu Lab.{' '}
+            {selfUpdating
+              ? 'This version, from GitHub, also asks GitHub for a newer BamLan when it starts and downloads it (you can turn that off in Settings). '
+              : ''}
+            The printers’ addresses and serial numbers are stored on this phone; access codes are kept in the phone’s
+            encrypted storage. Removing a printer or the app deletes them.
           </Txt>
         </Panel>
 

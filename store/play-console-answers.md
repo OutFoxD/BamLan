@@ -69,3 +69,5 @@ From the merged Android manifest (checked with `expo prebuild`):
 | `WAKE_LOCK` | Keeps the phone from sleeping mid-copy or while watching a print (held only then) |
 
 Storage, overlay and microphone permissions that the toolchain adds by default are removed via `android.blockedPermissions` in `app.json`.
+
+Not in the Play build: the GitHub builds (eas.json `preview` profile, `BAMLAN_SELF_UPDATE=1`) also ask for `REQUEST_INSTALL_PACKAGES` and update themselves from GitHub releases. Play doesn't allow that, so the `production` profile must never set `BAMLAN_SELF_UPDATE`. Check that the merged manifest of a Play build doesn't have it.

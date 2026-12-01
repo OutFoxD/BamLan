@@ -62,6 +62,11 @@ function subscribe(l: () => void) {
   };
 }
 
+/** True while any printer's copy is downloading, copying or checking. */
+export const anyCopyBusy = () => [...jobs.values()].some(isBusy);
+
+export const subscribeCopyJobs = subscribe;
+
 export function useCopyJob(id: string): Job {
   const get = useCallback(() => getCopyJob(id), [id]);
   return useSyncExternalStore(subscribe, get, get);
