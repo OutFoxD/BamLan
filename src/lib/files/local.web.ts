@@ -58,3 +58,30 @@ export async function share(_f: LocalFile, _mimeType: string): Promise<void> {
 export function snapshotFile(_key: string, _bytes?: Uint8Array): string {
   throw unsupported();
 }
+
+export interface ModelFile extends LocalFile {
+  added: number;
+}
+export const isModelName = (name: string) => /\.(stl|3mf|obj|step|stp|gcode|bgcode|zip)$/i.test(name);
+export function listModels(): ModelFile[] {
+  return [];
+}
+export async function downloadModel(_url: string, _name: string): Promise<ModelFile> {
+  throw unsupported();
+}
+export async function saveModel(_name: string, _bytes: Uint8Array): Promise<ModelFile> {
+  throw unsupported();
+}
+export async function pickModel(): Promise<ModelFile | null> {
+  throw unsupported();
+}
+export function deleteModel(_uri: string) {}
+export async function readFileBase64(_uri: string): Promise<string> {
+  throw unsupported();
+}
+export async function readFileBytes(_uri: string): Promise<Uint8Array> {
+  throw unsupported();
+}
+export async function saveSliced(_name: string, _bytes: Uint8Array): Promise<LocalFile> {
+  throw unsupported();
+}

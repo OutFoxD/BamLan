@@ -12,6 +12,7 @@ A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks
 - Notifications (Android): print finished with a camera photo, failed or stopped, paused with the reason, the printer needs attention, lost connection, first layer done. While a print runs, BamLan stays connected in the background and shows the progress in a notification.
 - Updates itself (APK from GitHub releases): checks on start, downloads a newer version and hands it to Android's installer. Can be turned off in Settings. Not in Play Store builds.
 - Several printers at once, plus a built-in demo printer
+- Models (experimental): browse Printables in the app and keep downloaded STL/3MF files, or open them from the phone; slice them for the A1 mini with Kiri:Moto (runs on the phone, loaded from grid.space) and start the print. Our own simple start G-code: no bed levelling or nozzle wipe yet.
 
 Built with Expo SDK 58, Expo Router and TypeScript.
 

@@ -310,7 +310,12 @@ export class PrinterConnection implements PrinterLink {
     this.lastHeard = Date.now();
     if (!msg?.print || typeof msg.print !== 'object') return;
     // Command acks (e.g. {"print":{"command":"gcode_line","result":"success"}}) carry no status.
-    if (msg.print.command && msg.print.command !== 'push_status') return;
+    if (msg.print.command && msg.print.command !== 'push_status') {
+      const c = msg.print;
+      if (c.command !== 'gcode_line' || c.result !== 'success')
+        dbg('mqtt', `${this.config.name}: reply to ${c.command}: ${c.result ?? '?'}${c.reason ? ` (${c.reason})` : ''}${c.err_code ? ` err ${c.err_code}` : ''}`);
+      return;
+    }
 
     this.raw = mergeReport(this.raw, { print: msg.print });
     const patch: Partial<ConnSnapshot> = { lastUpdate: Date.now() };

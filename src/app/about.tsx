@@ -73,6 +73,19 @@ export default function About() {
           </Pressable>
           <Pressable
             accessibilityRole="link"
+            accessibilityLabel="Slicing by Kiri:Moto from Grid.Space, MIT licence. Opens the project"
+            onPress={() => void Linking.openURL('https://github.com/GridSpace/grid-apps')}
+            style={({ pressed }) => [styles.credit, pressed && { opacity: 0.6 }]}
+          >
+            <Txt v="small" color={C.muted}>
+              Slicing by
+            </Txt>
+            <Txt v="label" color={C.plate}>
+              Kiri:Moto, Grid.Space (MIT)
+            </Txt>
+          </Pressable>
+          <Pressable
+            accessibilityRole="link"
             accessibilityLabel="Source code on GitHub, PolyForm Noncommercial license. Opens the project"
             onPress={() => void Linking.openURL('https://github.com/OutFoxD/BamLan')}
             style={({ pressed }) => [styles.credit, pressed && { opacity: 0.6 }]}
@@ -114,6 +127,8 @@ export default function About() {
             {selfUpdating
               ? 'This version, from GitHub, also asks GitHub for a newer BamLan when it starts and downloads it (you can turn that off in Settings). '
               : ''}
+            Printables opens in an in-app browser, as the website it is, and downloaded models stay on this phone. To slice,
+            BamLan loads the Kiri:Moto slicer from grid.space; the model and the slicing stay on the phone.{' '}
             The printers’ addresses and serial numbers are stored on this phone; access codes are kept in the phone’s
             encrypted storage. Removing a printer or the app deletes them.
           </Txt>

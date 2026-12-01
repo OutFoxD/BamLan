@@ -23,6 +23,7 @@
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "fflate": "^0.8.3",
     "react": "19.3.0",
     "react-dom": "^19.3.0",
     "react-native": "0.88.1",
@@ -64,7 +65,8 @@
     "printer-messages": "node scripts/printer-messages.mjs",
     "bump": "node scripts/bump-version.mjs",
     "test:update": "tsx test/update.test.ts",
-    "test:filament": "tsx test/filament.test.ts"
+    "test:filament": "tsx test/filament.test.ts",
+    "test:slicer": "tsx test/slicer.test.ts"
   },
   "license": "PolyForm-Noncommercial-1.0.0",
   "private": true

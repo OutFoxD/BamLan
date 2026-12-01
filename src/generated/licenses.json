@@ -253,6 +253,12 @@
    "copyright": "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
   },
   {
+   "name": "fflate",
+   "version": "0.8.3",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2026 Arjun Barrett"
+  },
+  {
    "name": "flow-enums-runtime",
    "version": "0.0.6",
    "license": "MIT",

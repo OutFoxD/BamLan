@@ -76,6 +76,86 @@ export function clearAppUpdates() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 3D models (from Printables or picked from the phone) and sliced projects
+
+export interface ModelFile extends LocalFile {
+  /** When it was saved, ms. */
+  added: number;
+}
+
+const MODEL_EXT = /\.(stl|3mf|obj|step|stp|gcode|bgcode|zip)$/i;
+export const isModelName = (name: string) => MODEL_EXT.test(name);
+
+const safeName = (name: string) => name.replace(/[^\w.()+ -]+/g, '_').slice(-120) || 'model';
+
+/** Models are kept in the app's documents (not the cache), until the user deletes them. */
+function modelsDir() {
+  const d = new Directory(Paths.document, 'models');
+  d.create({ idempotent: true, intermediates: true });
+  return d;
+}
+
+export function listModels(): ModelFile[] {
+  return modelsDir()
+    .list()
+    .filter((e): e is File => e instanceof File && isModelName(e.name))
+    .map((f) => ({ uri: f.uri, name: f.name, size: f.size ?? 0, added: f.modificationTime ?? 0 }))
+    .sort((a, b) => b.added - a.added);
+}
+
+/** Downloads a model into the models folder (a name taken already gets " (2)"). */
+export async function downloadModel(url: string, name: string): Promise<ModelFile> {
+  const target = freeName(modelsDir(), safeName(name));
+  const f = await File.downloadFileAsync(url, target);
+  return { uri: f.uri, name: f.name, size: f.size ?? 0, added: Date.now() };
+}
+
+export async function saveModel(name: string, bytes: Uint8Array): Promise<ModelFile> {
+  const target = freeName(modelsDir(), safeName(name));
+  await target.write(bytes);
+  return { uri: target.uri, name: target.name, size: bytes.length, added: Date.now() };
+}
+
+/** Lets the user pick a model from the phone's storage and keeps a copy. */
+export async function pickModel(): Promise<ModelFile | null> {
+  const r = await File.pickFileAsync();
+  if (r.canceled || !r.result) return null;
+  const f = r.result;
+  return saveModel(f.name || 'model.stl', await f.bytes());
+}
+
+export function deleteModel(uri: string) {
+  const f = new File(uri);
+  if (f.exists) f.delete();
+}
+
+export async function readFileBase64(uri: string): Promise<string> {
+  return new File(uri).base64();
+}
+
+export async function readFileBytes(uri: string): Promise<Uint8Array> {
+  return new File(uri).bytes();
+}
+
+/** A sliced project, ready to copy to the printer (cache: it can be sliced again). */
+export async function saveSliced(name: string, bytes: Uint8Array): Promise<LocalFile> {
+  const dir = folder('sliced');
+  const f = new File(dir, safeName(name));
+  if (f.exists) f.delete();
+  await f.write(bytes);
+  return asLocal(f, f.name);
+}
+
+function freeName(dir: Directory, name: string): File {
+  let f = new File(dir, name);
+  const dot = name.toLowerCase().endsWith('.gcode.3mf') ? name.length - 10 : name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  for (let i = 2; f.exists && i < 100; i++) f = new File(dir, `${stem} (${i})${ext}`);
+  return f;
+}
+
 /** Reads a local file in chunks, for uploading it to the printer. */
 export function openReader(f: LocalFile, chunkSize = 128 * 1024) {
   const handle = new File(f.uri).open(FileMode.ReadOnly);

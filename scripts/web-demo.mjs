@@ -68,7 +68,7 @@ if (hidden.length) {
 }
 
 // A static host only knows index.html. Give the routes people reload on their own copy.
-for (const route of ['about', 'edit', 'settings', 'printer/demo', 'firmware', 'files', 'debug']) {
+for (const route of ['about', 'edit', 'settings', 'printer/demo', 'firmware', 'files', 'debug', 'models', 'printables', 'slice']) {
   fs.mkdirSync(path.join(out, route), { recursive: true });
   fs.copyFileSync(path.join(out, 'index.html'), path.join(out, route, 'index.html'));
 }

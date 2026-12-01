@@ -41,6 +41,34 @@ export const cmd = {
   }),
 
   /**
+   * Starts a sliced project (.gcode.3mf) from the SD card. A1 printers name the card in the
+   * URL (file:///sdcard/…); X1 and P1 treat it as the root (ftp:///…). The G-code has no
+   * calibration switches of its own, so the flags only matter for Bambu-sliced files.
+   */
+  projectFile: (fileName: string, title: string, sdcardInUrl: boolean): Command => ({
+    print: {
+      sequence_id: nextSeq(),
+      command: 'project_file',
+      param: 'Metadata/plate_1.gcode',
+      project_id: '0',
+      profile_id: '0',
+      task_id: '0',
+      subtask_id: '0',
+      subtask_name: title,
+      url: sdcardInUrl ? `file:///sdcard/${fileName}` : `ftp:///${fileName}`,
+      md5: '',
+      timelapse: false,
+      bed_type: 'auto',
+      bed_levelling: true,
+      flow_cali: false,
+      vibration_cali: false,
+      layer_inspect: false,
+      use_ams: false,
+      ams_mapping: '',
+    },
+  }),
+
+  /**
    * Clears the printer's error ("0700_8005"): the error itself, then the acknowledgment of
    * its dialog, without which the printer keeps waiting for one. Send both, in this order.
    */

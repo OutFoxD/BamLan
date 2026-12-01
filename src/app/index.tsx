@@ -37,6 +37,7 @@ export default function Home() {
         title="Printers"
         right={
           <View style={{ flexDirection: 'row' }}>
+            <IconButton icon="cube-outline" label="Models and Printables" onPress={() => router.push('/models')} />
             <IconButton icon="cog-outline" label="Settings" onPress={() => router.push('/settings')} />
             {list.length ? <IconButton icon="plus" label="Add printer" onPress={() => router.push('/edit')} /> : null}
           </View>
