@@ -31,7 +31,23 @@ type Native = {
   openInstallSettings(): void;
   installApk(path: string, sha256: string | null): Promise<string>;
   continueInstall(): boolean;
+  startUpdateDownload(url: string, fileName: string, title: string): number;
+  updateDownloadStatus(id: number): DownloadStatus;
+  cancelUpdateDownload(id: number): void;
+  clearUpdateFiles(): void;
 };
+
+/** An update download run by Android's DownloadManager. */
+export interface DownloadStatus {
+  status: 'pending' | 'running' | 'paused' | 'done' | 'failed' | 'missing';
+  bytes?: number;
+  /** -1 while unknown. */
+  total?: number;
+  /** DownloadManager's reason code, when paused or failed. */
+  reason?: number;
+  /** file:// URI of the finished download. */
+  path?: string | null;
+}
 
 /** How an app update install ended. */
 export type InstallResult = { ok: true } | { ok: false; cancelled: boolean; message: string };
@@ -159,6 +175,28 @@ export const background = {
     } catch (e) {
       return { ok: false, cancelled: false, message: e instanceof Error ? e.message : String(e) };
     }
+  },
+
+  /**
+   * Downloads an update with Android's DownloadManager, which keeps going in the background
+   * and shows its progress in a notification. Returns its id; throws if it can't start.
+   */
+  startUpdateDownload(url: string, fileName: string, title: string): number {
+    if (!native) throw new Error('Updates download in the Android app.');
+    return native.startUpdateDownload(url, fileName, title);
+  },
+
+  updateDownloadStatus(id: number): DownloadStatus {
+    return quiet(() => native?.updateDownloadStatus(id) ?? { status: 'missing' as const }, { status: 'missing' as const });
+  },
+
+  cancelUpdateDownload(id: number) {
+    quiet(() => native?.cancelUpdateDownload(id), undefined);
+  },
+
+  /** Removes downloaded updates. */
+  clearUpdateFiles() {
+    quiet(() => native?.clearUpdateFiles(), undefined);
   },
 
   /** Shows Android's install screen if it arrived while the app was in the background. */

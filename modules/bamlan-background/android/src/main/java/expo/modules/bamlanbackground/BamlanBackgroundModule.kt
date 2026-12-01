@@ -85,6 +85,23 @@ class BamlanBackgroundModule : Module() {
       Updater.install(context, path, sha256) { result -> promise.resolve(result) }
     }
 
+    /** Starts a DownloadManager download of an update; returns its id. */
+    Function("startUpdateDownload") { url: String, fileName: String, title: String ->
+      return@Function UpdateDownloads.start(context, url, fileName, title).toDouble()
+    }
+
+    Function("updateDownloadStatus") { id: Double ->
+      return@Function UpdateDownloads.status(context, id.toLong())
+    }
+
+    Function("cancelUpdateDownload") { id: Double ->
+      UpdateDownloads.cancel(context, id.toLong())
+    }
+
+    Function("clearUpdateFiles") {
+      UpdateDownloads.clear(context)
+    }
+
     /** Shows Android's install screen if it came while the app had no activity. */
     Function("continueInstall") {
       return@Function Updater.showPendingConfirm()

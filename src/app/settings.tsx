@@ -249,7 +249,9 @@ function UpdatesPanel() {
       status = `BamLan ${appVersion} is the newest version. Checked ${checkedText(u.checkedAt)}.`;
       break;
     case 'downloading':
-      status = `Downloading BamLan ${u.update.version}: ${formatBytes(u.bytes)} of ${formatBytes(u.total)}`;
+      status = u.waiting
+        ? `Downloading BamLan ${u.update.version}: ${u.waiting}`
+        : `Downloading BamLan ${u.update.version}: ${formatBytes(u.bytes)} of ${formatBytes(u.total)}. It keeps going if you leave BamLan.`;
       break;
     case 'ready':
       status = `BamLan ${u.update.version} is downloaded and ready to install. You have ${appVersion}.`;

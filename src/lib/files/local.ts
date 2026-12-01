@@ -66,44 +66,7 @@ const doneMarker = (name: string, size: number) => `${name}.complete-${size}`;
 // ---------------------------------------------------------------------------
 // App updates
 
-/**
- * Downloads an app update (an APK of `size` bytes) as `name`. A complete earlier
- * download is reused; everything else in the folder (older updates, broken downloads)
- * is removed first.
- */
-export async function downloadAppUpdate(
-  url: string,
-  name: string,
-  size: number,
-  onProgress: (bytes: number, total: number) => void,
-  signal: AbortSignal,
-): Promise<LocalFile> {
-  const dir = folder('update');
-  const target = new File(dir, name);
-  if (target.exists && target.size === size) {
-    onProgress(size, size);
-    return asLocal(target, name);
-  }
-  dir.delete();
-  folder('update');
-  const task = File.createDownloadTask(url, target, {
-    signal,
-    onProgress: ({ bytesWritten, totalBytes }) => onProgress(bytesWritten, totalBytes > 0 ? totalBytes : size),
-  });
-  const done = await task.downloadAsync();
-  if (!done || signal.aborted) {
-    if (target.exists) target.delete();
-    throw new Error('Cancelled');
-  }
-  const file = new File(done.uri);
-  if (!file.exists || file.size !== size) {
-    if (file.exists) file.delete();
-    throw new Error('The download was incomplete.');
-  }
-  return asLocal(file, name);
-}
-
-/** Removes downloaded updates (after one was installed, or when updates are off). */
+/** Removes app updates downloaded in-app by 1.1.5–1.1.8 (now Android's DownloadManager fetches them). */
 export function clearAppUpdates() {
   try {
     const dir = new Directory(Paths.cache, 'update');
