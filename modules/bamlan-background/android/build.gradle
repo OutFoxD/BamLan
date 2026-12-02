@@ -17,4 +17,7 @@ android {
 dependencies {
   // HeadlessJsTaskContext, for keeping JS timers running while a service runs (KeepAlive.kt).
   implementation 'com.facebook.react:react-android'
+  // Document-start scripts in every frame (WebDownloads.kt). react-native-webview already
+  // ships this library, so this adds nothing to the APK.
+  implementation 'androidx.webkit:webkit:1.14.0'
 }

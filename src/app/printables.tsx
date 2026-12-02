@@ -1,21 +1,34 @@
 /**
  * Printables.com in an in-app browser: the site as it is (Prusa's terms forbid scraping or
  * rebuilding their catalogue, so there's no API use). Model downloads (STL, 3MF and other
- * model files) are caught before the WebView would save them to the phone's Downloads, and
- * land in BamLan's models list instead.
+ * model files, EasyPrint's G-code) land in BamLan's models list: links are caught before
+ * they load, files the page builds are read by the page script, and on Android every other
+ * download the WebView starts comes here too (background.attachWebView) instead of going to
+ * the phone's Downloads.
  */
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
-import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
+import type { ShouldStartLoadRequest, WebViewNavigationEvent } from 'react-native-webview/lib/WebViewTypes';
+
+import { background, type WebDownload } from '../../modules/bamlan-background';
 
 import { Header, IconButton } from '@/components/Header';
 import { Toast, useToast } from '@/components/Toast';
 import { Txt } from '@/components/ui';
 import { dbg, dbgError } from '@/lib/debug';
 import { downloadModel, isModelName, saveModel } from '@/lib/files/local';
-import { INJECT, MODEL_URL, nameFrom, PRINTABLES_HOME as HOME } from '@/lib/printables';
+import {
+  base64ToBytes,
+  dataUrlBytes,
+  guessName,
+  INJECT,
+  isPrintablesPage,
+  MODEL_URL,
+  nameFrom,
+  PRINTABLES_HOME as HOME,
+} from '@/lib/printables';
 import { C, S, themedStyles, useTheme } from '@/theme/tokens';
 
 export default function Printables() {
@@ -32,6 +45,11 @@ export default function Printables() {
   const userAgent = useRef<string | null>(null);
   const chunks = useRef(new Map<string, string[]>());
   const allowOnce = useRef(new Set<string>());
+  /** Downloads come to onDownload (Android, once attached), not the phone's Downloads. */
+  const listening = useRef(false);
+  const attaching = useRef(false);
+  /** What the WebView told us about downloads it started, by URL (cookies, name). */
+  const started = useRef(new Map<string, WebDownload>());
 
   const save = async (fn: () => Promise<{ name: string }>, label: string, onFail?: () => void) => {
     setBusy(label);
@@ -49,6 +67,49 @@ export default function Printables() {
     }
   };
 
+  const onLoadStart = (e: WebViewNavigationEvent) => {
+    if (Platform.OS !== 'android' || listening.current || attaching.current) return;
+    const tag = (e.nativeEvent as { target?: number }).target;
+    attaching.current = true;
+    if (typeof tag !== 'number') {
+      dbg('printables', 'no view tag: downloads go to the phone’s Downloads');
+      return;
+    }
+    void background.attachWebView(tag, INJECT).then((r) => {
+      attaching.current = false;
+      listening.current = r.startsWith('downloads');
+      dbg('printables', r);
+    });
+  };
+
+  // A download the WebView started: a link that answered with a file, or a file the page
+  // built (blob:/data:) that the page script didn't catch, e.g. from a frame.
+  const onDownload = (d: WebDownload) => {
+    const size = d.length >= 0 ? `${d.length} bytes` : 'size unknown';
+    dbg(
+      'printables',
+      `browser download ${d.url.slice(0, 70)} (${d.mimetype || 'no type'}, ${size}${d.contentDisposition ? `, ${d.contentDisposition}` : ''})`,
+    );
+    const name = d.name || 'download';
+    if (d.url.startsWith('data:')) {
+      const bytes = dataUrlBytes(d.url);
+      const n = bytes && guessName(name, bytes.subarray(0, 512));
+      if (bytes && n) void save(() => saveModel(n, bytes), n);
+      else toast.show('That download isn’t a model file.');
+      return;
+    }
+    // blob: and https: are read inside the page, which made the blob and has the cookies the
+    // file server wants; if it can't, fetchfail downloads it directly with these cookies.
+    if (/^https?:/.test(d.url)) started.current.set(d.url, d);
+    setBusy(name);
+    web.current?.injectJavaScript(`window.__bamlanGrab(${JSON.stringify(d.url)}, ${JSON.stringify(name)}); true;`);
+  };
+  const downloadRef = useRef(onDownload);
+  useEffect(() => {
+    downloadRef.current = onDownload;
+  });
+  useEffect(() => background.onWebDownload((d) => downloadRef.current(d)), []);
+
   const onShouldStart = (req: ShouldStartLoadRequest) => {
     const url = req.url;
     if (allowOnce.current.delete(url)) return true; // last resort: the WebView saves it to Downloads
@@ -60,11 +121,16 @@ export default function Printables() {
       web.current?.injectJavaScript(`window.__bamlanGrab(${JSON.stringify(url)}, ${JSON.stringify(name)}); true;`);
       return false;
     }
-    // Keep links to other sites out of BamLan: Printables only.
-    if (/^https?:/.test(url) && !/^https:\/\/([a-z0-9-]+\.)*printables\.com\//i.test(url) && req.isTopFrame) {
-      dbg('printables', `left out ${url.slice(0, 80)}`);
-      toast.show('Only Printables opens here.');
-      return false;
+    if (!/^https?:/.test(url)) return true;
+    if (!isPrintablesPage(url)) {
+      // Leaving Printables: a frame of EasyPrint, or a file served from elsewhere (a
+      // download). Log it; at the top, fetch it as a possible file instead of leaving.
+      dbg('printables', `${req.isTopFrame ? 'link' : 'frame'} to ${url.slice(0, 90)}`);
+      if (req.isTopFrame) {
+        setBusy('the file');
+        web.current?.injectJavaScript(`window.__bamlanGrab(${JSON.stringify(url)}, ''); true;`);
+        return false;
+      }
     }
     return true;
   };
@@ -93,20 +159,40 @@ export default function Printables() {
       chunks.current.set(m.id, parts);
       if (m.last) {
         chunks.current.delete(m.id);
-        const name = m.name && isModelName(m.name) ? m.name : `${m.name || 'model'}.stl`;
-        void save(() => saveModel(name, base64ToBytes(parts.join(''))), name);
+        const bytes = base64ToBytes(parts.join(''));
+        const name = guessName(m.name ?? '', bytes.subarray(0, 512));
+        if (!name) {
+          setBusy(null);
+          toast.show('That link leads off Printables, so it doesn’t open here.');
+        } else void save(() => saveModel(name, bytes), name);
       }
     } else if (m.t === 'fetchfail' && m.url) {
+      const url = m.url;
+      if (!/^https?:/.test(url)) {
+        // A blob from a frame the main page can't read.
+        setBusy(null);
+        dbg('printables', `page couldn't read ${url.slice(0, 70)}: ${m.message}`);
+        toast.show('BamLan couldn’t read that file from the page.');
+        return;
+      }
       // The page couldn't read it (cross-site rules): download it ourselves, as the browser.
       dbg('printables', `page fetch failed (${m.message}), downloading directly`);
-      const url = m.url;
-      const name = m.name && isModelName(m.name) ? m.name : nameFrom(url);
+      const d = started.current.get(url);
+      started.current.delete(url);
+      const name = m.name && isModelName(m.name) ? m.name : d && isModelName(d.name) ? d.name : 'download';
       const headers: Record<string, string> = { Referer: 'https://www.printables.com/' };
-      if (userAgent.current) headers['User-Agent'] = userAgent.current;
+      const ua = d?.userAgent || userAgent.current;
+      if (ua) headers['User-Agent'] = ua;
+      if (d?.cookie) headers.Cookie = d.cookie;
       void save(
-        () => downloadModel(url, name, headers),
+        () => downloadModel(url, name, headers, guessName),
         name,
         () => {
+          if (listening.current) {
+            // Downloads come back here, so the browser way below would only loop.
+            toast.show('The download didn’t get through. Try again.');
+            return;
+          }
           // Refused again: let the WebView download it the browser way, into Downloads.
           dbg('printables', 'direct download refused too, handing it to the browser');
           allowOnce.current.add(url);
@@ -114,6 +200,10 @@ export default function Printables() {
           toast.show('Saved to the phone’s Downloads. Open it with the folder button in Models.');
         },
       );
+    } else if (m.t === 'notfile') {
+      setBusy(null);
+      dbg('printables', `not a file: ${m.url?.slice(0, 90)}`);
+      toast.show('That link leads off Printables, so it doesn’t open here.');
     } else if (m.t === 'error') {
       setBusy(null);
       toast.show(m.message ?? 'That didn’t work.');
@@ -158,6 +248,7 @@ export default function Printables() {
           injectedJavaScript={INJECT}
           onMessage={onMessage}
           onShouldStartLoadWithRequest={onShouldStart}
+          onLoadStart={onLoadStart}
           onNavigationStateChange={(n: WebViewNavigation) =>
             setNav({ back: n.canGoBack, forward: n.canGoForward, title: n.title ?? '' })
           }
@@ -173,13 +264,6 @@ export default function Printables() {
       <Toast msg={toast.msg} />
     </View>
   );
-}
-
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = globalThis.atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
 }
 
 const styles = themedStyles(() => ({

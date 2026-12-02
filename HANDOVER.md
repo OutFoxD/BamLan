@@ -47,6 +47,17 @@ the work in progress and how to continue it.
 - New: print ready-made G-code (EasyPrint can slice for the A1 mini and X1C) from Models.
 - The A1 mini was unreachable (EHOSTUNREACH at 192.168.188.130): off or a new IP.
 
+### 2026-12-02 12:15 feedback and fixes (1.1.13)
+- STL downloads work now. EasyPrint's "G-Code" button still saved nothing (the cloud icon the
+  user saw is EasyPrint's project save). In Brave the same button opens Android's normal
+  download dialog (1.07 MB, the model's name), so it's a plain browser download, which
+  react-native-webview's handler sent to DownloadManager / public Downloads (or dropped, for
+  blob:). 1.1.13 replaces that handler (`WebDownloads.kt`, see AGENTS) and runs the page
+  script in every frame. The log line `browser download …` shows the URL type, MIME type,
+  size and Content-Disposition: check it if G-code still doesn't arrive.
+- Slicing shows a progress bar (Kiri's slice/prepare/export updates, `progress()` in
+  `kiriPage()`; the slice screen's `SlicingPanel`).
+
 ### Untested on hardware (ask the user, read the Debug log tags `printables`, `slicer`)
 - Printables download catching: navigations to model files (`onShouldStartLoadWithRequest`) and
   blob: links. If downloads still land in the phone's Downloads, log the URLs Printables uses

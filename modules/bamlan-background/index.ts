@@ -35,7 +35,24 @@ type Native = {
   updateDownloadStatus(id: number): DownloadStatus;
   cancelUpdateDownload(id: number): void;
   clearUpdateFiles(): void;
+  attachWebView(viewTag: number, frameScript: string | null): Promise<string>;
+  addListener(event: 'onWebDownload', fn: (d: WebDownload) => void): { remove(): void };
 };
+
+/** A download a WebView started (a file link, or a file the page built), see attachWebView. */
+export interface WebDownload {
+  /** https:, blob: or data:. */
+  url: string;
+  /** Android's guess from the URL, Content-Disposition and type. */
+  name: string;
+  contentDisposition: string;
+  mimetype: string;
+  /** -1 if unknown. */
+  length: number;
+  userAgent: string;
+  /** The WebView's cookies for that URL (https only). */
+  cookie: string | null;
+}
 
 /** An update download run by Android's DownloadManager. */
 export interface DownloadStatus {
@@ -181,6 +198,27 @@ export const background = {
    * Downloads an update with Android's DownloadManager, which keeps going in the background
    * and shows its progress in a notification. Returns its id; throws if it can't start.
    */
+  /**
+   * Android: the WebView whose events carry viewTag (nativeEvent.target) reports its
+   * downloads to onWebDownload instead of saving them to the phone's Downloads, and runs
+   * frameScript at document start in every frame (where the WebView can). Returns what it
+   * did, for the debug log.
+   */
+  async attachWebView(viewTag: number, frameScript: string | null): Promise<string> {
+    if (!native) return 'no native module';
+    try {
+      return await native.attachWebView(viewTag, frameScript);
+    } catch (e) {
+      return `failed: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  },
+
+  onWebDownload(fn: (d: WebDownload) => void): () => void {
+    if (!native) return () => {};
+    const sub = native.addListener('onWebDownload', fn);
+    return () => sub.remove();
+  },
+
   startUpdateDownload(url: string, fileName: string, title: string): number {
     if (!native) throw new Error('Updates download in the Android app.');
     return native.startUpdateDownload(url, fileName, title);

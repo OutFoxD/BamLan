@@ -39,7 +39,7 @@ import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
 
 type Step =
   | { s: 'options' }
-  | { s: 'slicing'; stage: string }
+  | { s: 'slicing'; stage: string; pct: number; started: number }
   | { s: 'sliced'; gcode: string; seconds?: number; filamentM?: number; problems: string[] }
   | { s: 'sending'; bytes: number; total: number }
   | { s: 'started' }
@@ -121,7 +121,9 @@ export default function Slice() {
   const onEngine = (m: EngineMessage) => {
     if (m.t === 'ready') setReady(true);
     else if (m.t === 'progress')
-      setStep((s) => (s.s === 'slicing' ? { s: 'slicing', stage: STAGE[m.stage] ?? s.stage } : s));
+      setStep((s) =>
+        s.s === 'slicing' ? { ...s, stage: STAGE[m.stage] ?? s.stage, pct: Math.max(s.pct, m.pct ?? s.pct) } : s,
+      );
     else if (m.t === 'gcode') {
       const stats = kiriStats(m.gcode);
       setStep({ s: 'sliced', gcode: m.gcode, ...stats, problems: checkGcode(m.gcode) });
@@ -135,7 +137,7 @@ export default function Slice() {
     if (!bytes) return;
     try {
       const stl = stlFor(name, bytes);
-      setStep({ s: 'slicing', stage: STAGE.model });
+      setStep({ s: 'slicing', stage: STAGE.model, pct: 0, started: Date.now() });
       engine.current?.slice({ stl: toBase64(stl), device: a1MiniDevice(), process: processFor(opts) });
     } catch (e) {
       setStep({ s: 'error', message: describeError(e) });
@@ -345,14 +347,7 @@ export default function Slice() {
           </Panel>
         ) : null}
 
-        {step.s === 'slicing' ? (
-          <Panel style={{ gap: S.m }}>
-            <Txt v="title">{step.stage}</Txt>
-            <Txt v="small" color={C.muted}>
-              On the phone, with Kiri:Moto. Big models take a while.
-            </Txt>
-          </Panel>
-        ) : null}
+        {step.s === 'slicing' ? <SlicingPanel stage={step.stage} pct={step.pct} started={step.started} /> : null}
 
         {step.s === 'sliced' ? (
           <Panel style={{ gap: S.m }}>
@@ -388,7 +383,7 @@ export default function Slice() {
         {step.s === 'sending' ? (
           <Panel style={{ gap: S.m }}>
             <Txt v="title">Copying to the printer’s SD card…</Txt>
-            <Bar value={step.total ? (step.bytes / step.total) * 100 : 0} />
+            <Bar value={step.total ? step.bytes / step.total : 0} />
             <Txt v="small" color={C.muted}>
               {formatBytes(step.bytes)} of {formatBytes(step.total)}
             </Txt>
@@ -410,6 +405,26 @@ export default function Slice() {
         ) : null}
       </ScrollView>
     </View>
+  );
+}
+
+/** The progress bar while Kiri:Moto works, with the time so far. */
+function SlicingPanel({ stage, pct, started }: { stage: string; pct: number; started: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const secs = Math.max(0, Math.round((now - started) / 1000));
+  return (
+    <Panel style={{ gap: S.m }}>
+      <Txt v="title">{stage}</Txt>
+      <Bar value={pct} />
+      <Txt v="small" color={C.muted}>
+        {Math.round(pct * 100)}% after {secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`}. On the
+        phone, with Kiri:Moto: keep BamLan open.
+      </Txt>
+    </Panel>
   );
 }
 

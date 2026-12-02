@@ -223,18 +223,28 @@ try {
 } catch (e) {
   post({ t: 'error', message: 'Could not load the slicer: ' + (e && e.message || e) });
 }
+// One 0..1 progress for the whole job, posted at most every 150 ms (Kiri sends one
+// message per layer and per G-code segment): model 2%, slicing to 55%, paths to 95%, export.
+let last = { stage: '', pct: -1, t: 0 };
 function progress(m) {
   if (!m || typeof m !== 'object') return;
-  if (m.loaded || m.parsed) post({ t: 'progress', stage: 'model' });
-  else if (m.slice) post({ t: 'progress', stage: 'slice', pct: typeof m.slice.update === 'number' ? m.slice.update : undefined });
-  else if (m.prepare) post({ t: 'progress', stage: 'prepare', pct: typeof m.prepare.update === 'number' ? m.prepare.update : undefined });
-  else if (m.export) post({ t: 'progress', stage: 'export' });
+  let stage, pct;
+  if (m.loaded || m.parsed) { stage = 'model'; pct = 0.02; }
+  else if (m.slice) { stage = 'slice'; pct = typeof m.slice.update === 'number' ? 0.03 + 0.52 * Math.min(1, m.slice.update) : last.pct; }
+  else if (m.prepare) { stage = 'prepare'; pct = typeof m.prepare.update === 'number' ? 0.55 + 0.4 * Math.min(1, m.prepare.update) : last.pct; }
+  else if (m.export) { stage = 'export'; pct = 0.96; }
+  else return;
+  const now = Date.now();
+  if (stage === last.stage && (pct - last.pct < 0.01 || now - last.t < 150)) return;
+  last = { stage, pct: Math.max(pct, last.pct), t: now };
+  post({ t: 'progress', stage, pct: last.pct });
 }
 window.bamlanSlice = async (job) => {
   try {
     const bin = atob(job.stl);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    last = { stage: '', pct: -1, t: 0 };
     const eng = new Engine();
     eng.setListener(progress);
     await eng.parse(bytes.buffer);

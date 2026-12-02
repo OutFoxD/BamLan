@@ -2,8 +2,10 @@ package expo.modules.bamlanbackground
 
 import android.content.Context
 import android.util.Base64
+import android.view.View
 import com.facebook.react.bridge.ReactContext
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -17,6 +19,18 @@ class BamlanBackgroundModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("BamlanBackground")
+
+    Events("onWebDownload")
+
+    /**
+     * The WebView behind viewTag (the target of its events) reports its downloads as
+     * onWebDownload events instead of saving them to Downloads; frameScript, if given, runs
+     * at document start in every frame. See WebDownloads.kt.
+     */
+    AsyncFunction("attachWebView") { viewTag: Int, frameScript: String? ->
+      val root = appContext.findView<View>(viewTag)
+      return@AsyncFunction WebDownloads.attach(root, frameScript) { sendEvent("onWebDownload", it) }
+    }.runOnQueue(Queues.MAIN)
 
     /** kind: "transfer" or "monitor". False if Android refused (the app wasn't in the foreground). */
     Function("startService") { kind: String, title: String, text: String, url: String? ->
