@@ -6,6 +6,10 @@
 # Run: Actions > Android APK > Run workflow. The APK ends up as a release "BamLan <version>",
 # which installed GitHub builds find and install on their next start (src/store/appUpdate.ts).
 # Bump the version first (npm run bump), so each build has its own.
+#
+# The release also carries the web demo (bamlan-web-demo.zip, built for /bamlan). The
+# portfolio repo (OutFoxD/Project-Portfolio, .github/workflows/bamlan-demo.yml) checks for a
+# newer release every hour and puts it on protofox.at/bamlan, so the demo matches the app.
 name: Android APK
 
 on:
@@ -67,6 +71,14 @@ jobs:
           npx eas-cli@latest build --platform android --profile preview --local --non-interactive
           --output "bamlan-${{ steps.version.outputs.version }}.apk"
 
+      - name: Web demo
+        env:
+          EAS_BUILD_GIT_COMMIT_HASH: ${{ github.sha }}
+        run: |
+          node scripts/web-demo.mjs web-demo /bamlan
+          (cd web-demo && zip -qr ../bamlan-web-demo.zip .)
+          ls -l bamlan-web-demo.zip
+
       # The app shows the "- " lines of these notes next to an update (src/lib/update/releases.ts).
       - name: Release notes
         env:
@@ -92,5 +104,5 @@ jobs:
           V: ${{ steps.version.outputs.version }}
         run: |
           gh release delete "v$V" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "v$V" "bamlan-$V.apk" --prerelease --target "$GITHUB_SHA" \
+          gh release create "v$V" "bamlan-$V.apk" bamlan-web-demo.zip --prerelease --target "$GITHUB_SHA" \
             --title "BamLan $V" --notes-file notes.md
