@@ -1,8 +1,9 @@
 /**
- * Model files for the slicer: STL as it is; 3MF turned into one binary STL (meshes from
- * every .model part, components and build items with their transforms). Also spots a 3MF
- * that is already sliced (Metadata/plate_N.gcode) and for which printer. Pure; regex-based
- * XML reading is enough for 3MF meshes. `npm run test:slicer`.
+ * Model files as triangles: STL (binary or ASCII) and 3MF (meshes from every .model part,
+ * components and build items with their transforms), as one "triangle soup" (9 floats per
+ * triangle). The slicer gets a binary STL; the 3D preview and thumbnails use the soup. Also
+ * spots a 3MF that is already sliced (Metadata/plate_N.gcode) and for which printer. Pure;
+ * regex-based XML reading is enough for 3MF meshes. `npm run test:slicer`, `test:models`.
  */
 import { strFromU8, unzipSync } from 'fflate';
 
@@ -64,7 +65,7 @@ function parseModel(xml: string): Map<string, Obj> {
   return objects;
 }
 
-function binaryStl(tris: number[]): Uint8Array {
+function binaryStl(tris: Float32Array): Uint8Array {
   const n = tris.length / 9;
   const out = new Uint8Array(84 + n * 50);
   const v = new DataView(out.buffer);
@@ -76,15 +77,65 @@ function binaryStl(tris: number[]): Uint8Array {
   return out;
 }
 
+/** A Float32Array that grows as triangles are added. */
+class Soup {
+  private a = new Float32Array(9 * 1024);
+  n = 0;
+  push(x: number, y: number, z: number) {
+    if (this.n + 3 > this.a.length) {
+      const b = new Float32Array(this.a.length * 2);
+      b.set(this.a);
+      this.a = b;
+    }
+    this.a[this.n++] = x;
+    this.a[this.n++] = y;
+    this.a[this.n++] = z;
+  }
+  done = () => this.a.slice(0, this.n - (this.n % 9));
+}
+
 /** The meshes of a 3MF as one binary STL, placed as the 3MF's build says. */
 export function stlFrom3mf(bytes: Uint8Array): Uint8Array {
+  return binaryStl(trianglesFrom3mf(bytes));
+}
+
+/** True for a binary STL (its size matches the triangle count in its header). */
+export function isBinaryStl(bytes: Uint8Array): boolean {
+  if (bytes.length < 84) return false;
+  const n = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(80, true);
+  return 84 + n * 50 === bytes.length || (84 + n * 50 <= bytes.length && !/^\s*solid\b[\s\S]{0,400}facet/i.test(strFromU8(bytes.subarray(0, 512), true)));
+}
+
+/** The triangles of an STL, binary or ASCII. */
+export function trianglesFromStl(bytes: Uint8Array): Float32Array {
+  if (isBinaryStl(bytes)) {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const n = Math.min(v.getUint32(80, true), Math.floor((bytes.length - 84) / 50));
+    const out = new Float32Array(n * 9);
+    for (let i = 0; i < n; i++) {
+      const o = 84 + i * 50 + 12;
+      for (let k = 0; k < 9; k++) out[i * 9 + k] = v.getFloat32(o + k * 4, true);
+    }
+    return out;
+  }
+  const text = strFromU8(bytes, true);
+  const soup = new Soup();
+  const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g;
+  for (let m; (m = re.exec(text)); ) soup.push(Number(m[1]), Number(m[2]), Number(m[3]));
+  const out = soup.done();
+  if (!out.length) throw new Error('No triangles in this STL.');
+  return out;
+}
+
+/** The triangles of a 3MF, placed as its build says. */
+export function trianglesFrom3mf(bytes: Uint8Array): Float32Array {
   const files = unzipSync(bytes, { filter: (f) => f.name.toLowerCase().endsWith('.model') });
   const models = new Map<string, Map<string, Obj>>();
   for (const [name, data] of Object.entries(files)) models.set('/' + name.replace(/^\//, ''), parseModel(strFromU8(data)));
   const rootPath = [...models.keys()].find((p) => /^\/3D\/3dmodel\.model$/i.test(p)) ?? [...models.keys()][0];
   if (!rootPath) throw new Error('The 3MF has no model in it.');
   const rootXml = strFromU8(files[rootPath.slice(1)]);
-  const tris: number[] = [];
+  const tris = new Soup();
   const emit = (path: string, id: string, m: Mat, depth: number) => {
     const obj = models.get(path)?.get(id);
     if (!obj || depth > 8) return;
@@ -96,7 +147,11 @@ export function stlFrom3mf(bytes: Uint8Array): Uint8Array {
         const x = vs[k];
         const y = vs[k + 1];
         const z = vs[k + 2];
-        tris.push(x * m[0] + y * m[3] + z * m[6] + m[9], x * m[1] + y * m[4] + z * m[7] + m[10], x * m[2] + y * m[5] + z * m[8] + m[11]);
+        tris.push(
+          x * m[0] + y * m[3] + z * m[6] + m[9],
+          x * m[1] + y * m[4] + z * m[7] + m[10],
+          x * m[2] + y * m[5] + z * m[8] + m[11],
+        );
       }
     }
     for (const c of obj.components) emit(c.path ?? path, c.id, mul(c.m, m), depth + 1);
@@ -110,8 +165,9 @@ export function stlFrom3mf(bytes: Uint8Array): Uint8Array {
     emit(attr(it[1], 'p:path') ?? rootPath, id, parseMat(attr(it[1], 'transform')), 0);
   }
   if (!items) for (const id of models.get(rootPath)!.keys()) emit(rootPath, id, IDENTITY, 0);
-  if (!tris.length) throw new Error('The 3MF has no mesh in it.');
-  return binaryStl(tris);
+  const out = tris.done();
+  if (!out.length) throw new Error('The 3MF has no mesh in it.');
+  return out;
 }
 
 /** A 3MF that's already sliced: its plates and the printer it was sliced for. */
@@ -127,6 +183,14 @@ export function slicedInfo(bytes: Uint8Array): { plates: number; printerModelId:
   const config = files['Metadata/slice_info.config'] ? strFromU8(files['Metadata/slice_info.config']) : '';
   const id = /key="printer_model_id"\s+value="([^"]*)"/.exec(config);
   return { plates, printerModelId: id ? id[1] : null };
+}
+
+/** The triangles of an STL or 3MF, or an explanation why not. */
+export function trianglesFor(name: string, bytes: Uint8Array): Float32Array {
+  const n = name.toLowerCase();
+  if (n.endsWith('.stl')) return trianglesFromStl(bytes);
+  if (n.endsWith('.3mf')) return trianglesFrom3mf(bytes);
+  throw new Error('Only STL and 3MF files have a 3D preview.');
 }
 
 /** STL bytes for any model we can slice, or an explanation why not. */

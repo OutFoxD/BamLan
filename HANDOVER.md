@@ -47,6 +47,15 @@ the work in progress and how to continue it.
 - New: print ready-made G-code (EasyPrint can slice for the A1 mini and X1C) from Models.
 - The A1 mini was unreachable (EHOSTUNREACH at 192.168.188.130): off or a new IP.
 
+### 2026-12-06 3D preview and thumbnails (1.1.14)
+- Asked for an STL/3MF previewer and thumbnails. Done without new libraries (see AGENTS:
+  "3D preview and thumbnails"). Tested in Node and Chromium only; on a phone check: the
+  preview of a big Printables STL (time to show, memory), WebGL2 in the phone's WebView,
+  thumbnails while scrolling (parsing a big STL blocks the JS thread for a moment; the
+  rasterizer pauses every 40k triangles, the parser doesn't), tinted thumbnails in Paper.
+- G-code files still open the slice screen (no toolpath preview); their thumbnails come
+  from the file.
+
 ### 2026-12-02 12:15 feedback and fixes (1.1.13)
 - STL downloads work now. EasyPrint's "G-Code" button still saved nothing (the cloud icon the
   user saw is EasyPrint's project save). In Brave the same button opens Android's normal

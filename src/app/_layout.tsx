@@ -75,6 +75,7 @@ export default function RootLayout() {
           <Stack.Screen name="models" />
           <Stack.Screen name="printables" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="slice" />
+          <Stack.Screen name="model" />
         </Stack>
       ) : (
         <View style={{ flex: 1, backgroundColor: C.base }} />

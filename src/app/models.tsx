@@ -1,6 +1,7 @@
 /**
  * The 3D models on this phone: downloaded from Printables (in-app browser) or picked from
- * the phone's storage. Tap one to slice it for the A1 mini; share or delete.
+ * the phone's storage, with thumbnails (src/store/thumbnails.ts). Tap an STL or 3MF for
+ * its 3D preview, G-code to print it; share or delete.
  */
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect } from 'expo-router';
@@ -9,13 +10,16 @@ import { Alert, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Header, IconButton } from '@/components/Header';
+import { ModelThumb } from '@/components/ModelThumb';
 import { Btn, Panel, tap, Txt } from '@/components/ui';
 import { dbgError } from '@/lib/debug';
 import { deleteModel, listModels, ModelFile, pickModel, share } from '@/lib/files/local';
 import { formatBytes } from '@/lib/format';
+import { wantThumbs } from '@/store/thumbnails';
 import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
 
 const sliceable = (name: string) => /\.(stl|3mf|gcode)$/i.test(name);
+const has3d = (name: string) => /\.(stl|3mf)$/i.test(name) && !/\.gcode\.3mf$/i.test(name);
 
 export default function Models() {
   useTheme();
@@ -23,7 +27,9 @@ export default function Models() {
   const [models, setModels] = useState<ModelFile[]>([]);
   const reload = useCallback(() => {
     try {
-      setModels(Platform.OS === 'web' ? [] : listModels());
+      const list = Platform.OS === 'web' ? [] : listModels();
+      setModels(list);
+      wantThumbs(list);
     } catch (e) {
       dbgError('models', 'list', e);
     }
@@ -38,7 +44,8 @@ export default function Models() {
       );
       return;
     }
-    router.push({ pathname: '/slice', params: { uri: m.uri, name: m.name } });
+    if (has3d(m.name)) router.push({ pathname: '/model', params: { uri: m.uri, name: m.name, size: String(m.size) } });
+    else router.push({ pathname: '/slice', params: { uri: m.uri, name: m.name } });
   };
 
   const remove = (m: ModelFile) =>
@@ -93,23 +100,22 @@ export default function Models() {
             <Pressable
               key={m.uri}
               accessibilityRole="button"
-              accessibilityLabel={`${m.name}, ${formatBytes(m.size)}. ${sliceable(m.name) ? 'Slice' : 'Can’t be sliced'}`}
+              accessibilityLabel={`${m.name}, ${formatBytes(m.size)}. ${has3d(m.name) ? 'Preview' : sliceable(m.name) ? 'Print' : 'Can’t be used here'}`}
               onPress={() => {
                 tap();
                 open(m);
               }}
               style={({ pressed }) => [styles.row, pressed && { backgroundColor: C.raised }]}
             >
-              <MaterialCommunityIcons
-                name={
-                  /\.gcode$/i.test(m.name)
+              <ModelThumb
+                model={m}
+                icon={
+                  /\.b?gcode$/i.test(m.name)
                     ? 'printer-3d-nozzle-outline'
                     : sliceable(m.name)
                       ? 'cube-outline'
                       : 'file-outline'
                 }
-                size={24}
-                color={C.muted}
               />
               <View style={{ flex: 1, gap: 2 }}>
                 <Txt v="label" numberOfLines={2}>

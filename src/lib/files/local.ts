@@ -201,6 +201,58 @@ export function openReader(f: LocalFile, chunkSize = 128 * 1024) {
   };
 }
 
+/** The first bytes of a file (G-code thumbnails sit near the top). */
+export async function readFileHead(uri: string, bytes: number): Promise<Uint8Array> {
+  const handle = new File(uri).open(FileMode.ReadOnly);
+  try {
+    return await handle.readBytes(Math.min(bytes, handle.size ?? bytes));
+  } finally {
+    try {
+      handle.close();
+    } catch {
+      // already closed
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Model thumbnails (cache): <key>.png / .jpg (the file's own picture), <key>.mask.png +
+// <key>.shade.png (drawn by BamLan), <key>.none (no picture possible).
+
+export type ThumbFiles = { image: string } | { mask: string; shade: string } | { none: true };
+
+const THUMB_PARTS = ['png', 'jpg', 'mask.png', 'shade.png', 'none'] as const;
+
+function thumbName(key: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  return `${key.replace(/[^\w.-]+/g, '_').slice(0, 40)}-${(h >>> 0).toString(16)}`;
+}
+
+/** What the cache has for this key, if anything. */
+export function findThumb(key: string): ThumbFiles | null {
+  const dir = folder('thumbs');
+  const base = thumbName(key);
+  const f = (ext: string) => new File(dir, `${base}.${ext}`);
+  if (f('png').exists) return { image: f('png').uri };
+  if (f('jpg').exists) return { image: f('jpg').uri };
+  if (f('mask.png').exists && f('shade.png').exists) return { mask: f('mask.png').uri, shade: f('shade.png').uri };
+  if (f('none').exists) return { none: true };
+  return null;
+}
+
+/** Saves a thumbnail's parts (`ext` from THUMB_PARTS) and returns what findThumb would. */
+export function saveThumb(key: string, parts: { ext: (typeof THUMB_PARTS)[number]; bytes: Uint8Array }[]): ThumbFiles {
+  const dir = folder('thumbs');
+  const base = thumbName(key);
+  for (const ext of THUMB_PARTS) {
+    const f = new File(dir, `${base}.${ext}`);
+    if (f.exists) f.delete();
+  }
+  for (const p of parts) new File(dir, `${base}.${p.ext}`).writeSync(p.bytes);
+  return findThumb(key) ?? { none: true };
+}
+
 // ---------------------------------------------------------------------------
 // Copies of SD card files
 

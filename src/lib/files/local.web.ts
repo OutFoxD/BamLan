@@ -90,3 +90,14 @@ export async function readFileBytes(_uri: string): Promise<Uint8Array> {
 export async function saveSliced(_name: string, _bytes: Uint8Array): Promise<LocalFile> {
   throw unsupported();
 }
+
+export async function readFileHead(_uri: string, _bytes: number): Promise<Uint8Array> {
+  throw unsupported();
+}
+export type ThumbFiles = { image: string } | { mask: string; shade: string } | { none: true };
+export function findThumb(_key: string): ThumbFiles | null {
+  return null;
+}
+export function saveThumb(_key: string, _parts: { ext: string; bytes: Uint8Array }[]): ThumbFiles {
+  return { none: true };
+}

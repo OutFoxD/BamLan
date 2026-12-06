@@ -3,6 +3,8 @@
  * See src/app/printables.tsx.
  */
 
+import { base64ToBytes } from './base64';
+
 export const PRINTABLES_HOME = 'https://www.printables.com/';
 export const MODEL_URL = /\.(stl|3mf|obj|step|stp|gcode|bgcode|zip)(\?|#|$)/i;
 
@@ -39,12 +41,7 @@ export function guessName(name: string, head: Uint8Array): string | null {
   return `${stem}.stl`;
 }
 
-export function base64ToBytes(b64: string): Uint8Array {
-  const bin = globalThis.atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
+export { base64ToBytes };
 
 /** The bytes of a data: URL (base64 or percent-encoded), or null if it isn't one. */
 export function dataUrlBytes(url: string): Uint8Array | null {
