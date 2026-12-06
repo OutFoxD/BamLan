@@ -47,6 +47,14 @@ the work in progress and how to continue it.
 - New: print ready-made G-code (EasyPrint can slice for the A1 mini and X1C) from Models.
 - The A1 mini was unreachable (EHOSTUNREACH at 192.168.188.130): off or a new IP.
 
+### 2026-12-06 22:21 open with BamLan (1.1.15)
+- 1.1.14 on the phone: thumbnails worked (61k triangles in 434 ms), preview sent. The user
+  wants BamLan as a standalone STL viewer (Open with / Share from file managers) and said
+  the Models folder button didn't work: Expo's picked File.name is the content:// link's
+  last segment (msf%3A123…), so picks were saved without .stl and hidden by listModels.
+  Fixed (see AGENTS). Untested on hardware: which file managers offer BamLan for .3mf
+  (MIME types vary), Share from messengers, a launch by intent while the app is closed.
+
 ### 2026-12-06 3D preview and thumbnails (1.1.14)
 - Asked for an STL/3MF previewer and thumbnails. Done without new libraries (see AGENTS:
   "3D preview and thumbnails"). Tested in Node and Chromium only; on a phone check: the

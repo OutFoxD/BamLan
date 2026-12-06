@@ -1,7 +1,8 @@
 /**
- * 3D preview of an STL or 3MF from the models list: turn, zoom, see its size; then slice it.
- * The mesh is read and made small here (src/lib/models/preview.ts) and drawn by
- * ModelViewer (WebGL in a WebView).
+ * 3D preview of an STL or 3MF: from the models list, or opened with BamLan from another app
+ * (`incoming`, see IncomingFiles; then it can be kept in Models). Turn, zoom, see its size;
+ * then slice it. The mesh is read and made small here (src/lib/models/preview.ts) and drawn
+ * by ModelViewer (WebGL in a WebView).
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -12,7 +13,7 @@ import { Header, IconButton } from '@/components/Header';
 import { ModelViewer } from '@/components/ModelViewer';
 import { Btn, Txt } from '@/components/ui';
 import { dbgError } from '@/lib/debug';
-import { readFileBytes, share } from '@/lib/files/local';
+import { readFileBytes, saveModel, share } from '@/lib/files/local';
 import { PreviewMesh, quantize } from '@/lib/models/preview';
 import { trianglesFor } from '@/lib/slicer/mesh';
 import { C, R, S, themedStyles, useTheme } from '@/theme/tokens';
@@ -25,7 +26,8 @@ const mm = (v: number) => (v < 100 ? v.toFixed(1) : Math.round(v).toString());
 export default function ModelPreview() {
   useTheme();
   const insets = useSafeAreaInsets();
-  const { uri, name, size } = useLocalSearchParams<{ uri: string; name: string; size?: string }>();
+  const { uri, name, size, incoming } = useLocalSearchParams<{ uri: string; name: string; size?: string; incoming?: string }>();
+  const [kept, setKept] = useState<'no' | 'saving' | 'yes'>('no');
   const [mesh, setMesh] = useState<PreviewMesh | null>(null);
   const [shown, setShown] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,11 +114,32 @@ export default function ModelPreview() {
             </Txt>
           </View>
         ) : null}
-        <Btn
-          kind="primary"
-          label="Slice and print"
-          onPress={() => router.push({ pathname: '/slice', params: { uri, name } })}
-        />
+        <View style={{ flexDirection: 'row', gap: S.m }}>
+          {incoming ? (
+            <Btn
+              label={kept === 'yes' ? 'In your Models' : 'Keep in Models'}
+              busy={kept === 'saving'}
+              disabled={kept !== 'no'}
+              style={{ flex: 1 }}
+              onPress={async () => {
+                setKept('saving');
+                try {
+                  await saveModel(name, await readFileBytes(uri));
+                  setKept('yes');
+                } catch (e) {
+                  dbgError('models', `keeping ${name}`, e);
+                  setKept('no');
+                }
+              }}
+            />
+          ) : null}
+          <Btn
+            kind="primary"
+            label="Slice and print"
+            style={{ flex: 1 }}
+            onPress={() => router.push({ pathname: '/slice', params: { uri, name } })}
+          />
+        </View>
       </View>
     </View>
   );

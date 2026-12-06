@@ -6,6 +6,9 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
+import { background } from '../../../modules/bamlan-background';
+import { guessName } from '../printables';
+
 export interface LocalFile {
   uri: string;
   name: string;
@@ -96,8 +99,43 @@ function modelsDir() {
   return d;
 }
 
+/**
+ * A model file name for these bytes: the name if it already ends in a model type, else
+ * the type the first bytes show (3MF/ZIP, binary G-code, G-code, else STL); null for a
+ * web page.
+ */
+export function modelName(name: string, head: Uint8Array): string | null {
+  return isModelName(name) ? name : guessName(name, head);
+}
+
+/**
+ * Files saved without a model extension (1.1.12–1.1.14 named picked files after their
+ * content:// link, e.g. "msf_3A1000012345") get one, so the list shows them again.
+ */
+function repairNames(dir: Directory) {
+  for (const e of dir.list()) {
+    if (!(e instanceof File) || isModelName(e.name)) continue;
+    try {
+      const h = e.open(FileMode.ReadOnly);
+      let head: Uint8Array;
+      try {
+        head = h.readBytesSync(Math.min(512, h.size ?? 512));
+      } finally {
+        h.close();
+      }
+      const name = modelName(e.name, head);
+      if (name) e.moveSync(freeName(dir, safeName(name)));
+      else e.delete();
+    } catch {
+      // leave it
+    }
+  }
+}
+
 export function listModels(): ModelFile[] {
-  return modelsDir()
+  const dir = modelsDir();
+  repairNames(dir);
+  return dir
     .list()
     .filter((e): e is File => e instanceof File && isModelName(e.name))
     .map((f) => ({ uri: f.uri, name: f.name, size: f.size ?? 0, added: f.modificationTime ?? 0 }))
@@ -140,7 +178,19 @@ export async function pickModel(): Promise<ModelFile | null> {
   const r = await File.pickFileAsync();
   if (r.canceled || !r.result) return null;
   const f = r.result;
-  return saveModel(f.name || 'model.stl', await f.bytes());
+  const bytes = await f.bytes();
+  // A picked file's link rarely ends in its name (content://…/document/msf%3A123).
+  let shown = await background.contentName(f.uri);
+  if (!shown) {
+    try {
+      shown = decodeURIComponent(f.name);
+    } catch {
+      shown = f.name;
+    }
+  }
+  const name = modelName(shown.split(/[/:]/).pop() || 'model', bytes.subarray(0, 512));
+  if (!name) throw new Error('That file is a web page, not a model.');
+  return saveModel(name, bytes);
 }
 
 export function deleteModel(uri: string) {

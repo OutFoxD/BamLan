@@ -91,6 +91,9 @@ export async function saveSliced(_name: string, _bytes: Uint8Array): Promise<Loc
   throw unsupported();
 }
 
+export function modelName(name: string, _head: Uint8Array): string | null {
+  return name;
+}
 export async function readFileHead(_uri: string, _bytes: number): Promise<Uint8Array> {
   throw unsupported();
 }

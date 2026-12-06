@@ -13,6 +13,7 @@ import { strToU8, zipSync } from 'fflate';
 import { base64ToBytes, bytesToBase64 } from '../src/lib/base64';
 import { quantize } from '../src/lib/models/preview';
 import { encodePng, renderShading, shadingPngs, thumbFrom3mf, thumbFromBgcode, thumbFromGcode } from '../src/lib/models/thumbnail';
+import { redirectSystemPath } from '../src/app/+native-intent';
 import { viewerPage } from '../src/lib/models/viewerPage';
 import { stlFor, trianglesFrom3mf, trianglesFromStl } from '../src/lib/slicer/mesh';
 
@@ -180,6 +181,13 @@ async function main() {
   assert.deepEqual(thumbFromBgcode(Uint8Array.from(parts))?.bytes, big);
   assert.equal(thumbFromBgcode(strToU8('G28\n')), null);
   ok('pictures in binary G-code (PNG block, QOI skipped)');
+
+  // ---- a file opened with BamLan isn't a route
+  assert.equal(redirectSystemPath({ path: 'content://com.android.providers.downloads.documents/document/msf%3A12', initial: true }), '/');
+  assert.equal(redirectSystemPath({ path: 'content://media/external/file/12', initial: false }), null);
+  assert.equal(redirectSystemPath({ path: 'file:///sdcard/Download/a.stl', initial: true }), '/');
+  assert.equal(redirectSystemPath({ path: 'bamlan://printer/abc', initial: true }), 'bamlan://printer/abc');
+  ok('links of files opened with BamLan start at home; bamlan:// links pass');
 
   // ---- base64
   for (let n = 0; n < 12; n++) {

@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Header, IconButton } from '@/components/Header';
 import { ModelThumb } from '@/components/ModelThumb';
 import { Btn, Panel, tap, Txt } from '@/components/ui';
-import { dbgError } from '@/lib/debug';
+import { dbg, dbgError } from '@/lib/debug';
 import { deleteModel, listModels, ModelFile, pickModel, share } from '@/lib/files/local';
 import { formatBytes } from '@/lib/format';
 import { wantThumbs } from '@/store/thumbnails';
@@ -72,9 +72,14 @@ export default function Models() {
             label="Open a file from the phone"
             onPress={async () => {
               try {
-                if (await pickModel()) reload();
+                const m = await pickModel();
+                if (m) {
+                  dbg('models', `picked ${m.name}, ${formatBytes(m.size)}`);
+                  reload();
+                }
               } catch (e) {
                 dbgError('models', 'pick', e);
+                Alert.alert('Couldn’t open that file', e instanceof Error ? e.message : String(e));
               }
             }}
           />

@@ -31,6 +31,7 @@ export function ModelViewer({
 }) {
   const web = useRef<WebView<object>>(null);
   const [ready, setReady] = useState(false);
+  const sentAt = useRef(0);
 
   useEffect(() => {
     if (!ready || !mesh || !web.current) return;
@@ -41,18 +42,22 @@ export function ModelViewer({
     }
     const meta = { min: mesh.min, cell: mesh.cell, size: mesh.size, color, line };
     web.current.injectJavaScript(`window.__show(${JSON.stringify(meta)}); true;`);
+    sentAt.current = Date.now();
     dbg('models', `preview: ${mesh.triangles} triangles, ${Math.round(b64.length / 1024)} KB sent in ${Date.now() - started} ms`);
   }, [ready, mesh, color, line]);
 
   const handle = (e: WebViewMessageEvent) => {
-    let m: { t: string; message?: string };
+    let m: { t: string; message?: string; w?: number; h?: number };
     try {
       m = JSON.parse(e.nativeEvent.data);
     } catch {
       return;
     }
     if (m.t === 'ready') setReady(true);
-    else if (m.t === 'shown') onShown?.();
+    else if (m.t === 'shown') {
+      dbg('models', `preview shown ${Date.now() - sentAt.current} ms after sending, view ${m.w}x${m.h}`);
+      onShown?.();
+    }
     else if (m.t === 'error') {
       dbg('models', `preview error: ${m.message}`);
       onError?.(m.message === 'no webgl2' ? 'This phone’s WebView can’t show 3D (no WebGL 2).' : `The preview failed: ${m.message}`);
@@ -70,6 +75,14 @@ export function ModelViewer({
       overScrollMode="never"
       style={[{ backgroundColor: 'transparent' }, style]}
       containerStyle={{ backgroundColor: 'transparent' }}
+      onError={(e) => {
+        dbg('models', `preview page failed: ${e.nativeEvent.description}`);
+        onError?.(`The preview failed: ${e.nativeEvent.description}`);
+      }}
+      onRenderProcessGone={() => {
+        dbg('models', 'preview: the WebView stopped (out of memory?)');
+        onError?.('The preview stopped. The model may be too big for this phone.');
+      }}
     />
   );
 }

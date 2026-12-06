@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { IncomingFiles } from '@/components/IncomingFiles';
 import { loadAppearance } from '@/store/appearance';
 import { startAppUpdates } from '@/store/appUpdate';
 import { loadNotifySettings } from '@/store/notifySettings';
@@ -56,6 +57,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style={C.bar} />
+      {fontsLoaded && ready ? <IncomingFiles /> : null}
       {fontsLoaded && ready ? (
         <Stack
           screenOptions={{

@@ -1,6 +1,8 @@
 package expo.modules.bamlanbackground
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.util.Base64
 import android.view.View
 import com.facebook.react.bridge.ReactContext
@@ -14,13 +16,40 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * print), print notifications, and a camera still for them.
  */
 class BamlanBackgroundModule : Module() {
+  private var pendingIntent: Intent? = null
+
   /** Services this module holds the JS keep-alive for. */
   private val holding = mutableSetOf<Kind>()
 
   override fun definition() = ModuleDefinition {
     Name("BamlanBackground")
 
-    Events("onWebDownload")
+    Events("onWebDownload", "onIncomingFile")
+
+    // A file opened with BamLan or shared to it while the app is running.
+    OnNewIntent { intent ->
+      if (IncomingFiles.uriOf(intent) != null) {
+        pendingIntent = intent
+        sendEvent("onIncomingFile", mapOf<String, Any?>())
+      }
+    }
+
+    /**
+     * The file another app opened with or shared to BamLan (the launch intent, or the last
+     * one while running), copied into cache/incoming; null if there's none or it was taken.
+     */
+    AsyncFunction("takeIncomingFile") {
+      val ctx = appContext.reactContext ?: return@AsyncFunction null
+      val intent: Intent = pendingIntent ?: appContext.currentActivity?.intent ?: return@AsyncFunction null
+      pendingIntent = null
+      IncomingFiles.take(ctx, intent)
+    }
+
+    /** The name a content:// file has in its app ("lemon_press.stl"), if it says. */
+    AsyncFunction("contentName") { uri: String ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction null
+      IncomingFiles.displayName(ctx, Uri.parse(uri))
+    }
 
     /**
      * The WebView behind viewTag (the target of its events) reports its downloads as

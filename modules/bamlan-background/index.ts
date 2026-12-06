@@ -37,7 +37,19 @@ type Native = {
   clearUpdateFiles(): void;
   attachWebView(viewTag: number, frameScript: string | null): Promise<string>;
   addListener(event: 'onWebDownload', fn: (d: WebDownload) => void): { remove(): void };
+  addListener(event: 'onIncomingFile', fn: () => void): { remove(): void };
+  takeIncomingFile(): Promise<IncomingFile | null>;
+  contentName(uri: string): Promise<string | null>;
 };
+
+/** A file another app opened with or shared to BamLan, copied into the app's cache. */
+export interface IncomingFile {
+  /** file:// in cache/incoming. */
+  uri: string;
+  name: string;
+  size: number;
+  mime: string;
+}
 
 /** A download a WebView started (a file link, or a file the page built), see attachWebView. */
 export interface WebDownload {
@@ -210,6 +222,29 @@ export const background = {
       return await native.attachWebView(viewTag, frameScript);
     } catch (e) {
       return `failed: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  },
+
+  /** Android: the file BamLan was opened with or that was shared to it, once; else null. */
+  async takeIncomingFile(): Promise<IncomingFile | null> {
+    if (!native) return null;
+    return native.takeIncomingFile();
+  },
+
+  /** Android: called when a file is opened with BamLan while it runs; take it with takeIncomingFile. */
+  onIncomingFile(fn: () => void): () => void {
+    if (!native) return () => {};
+    const sub = native.addListener('onIncomingFile', fn);
+    return () => sub.remove();
+  },
+
+  /** Android: the display name of a content:// file, if its app says. */
+  async contentName(uri: string): Promise<string | null> {
+    if (!native || !uri.startsWith('content:')) return null;
+    try {
+      return await native.contentName(uri);
+    } catch {
+      return null;
     }
   },
 

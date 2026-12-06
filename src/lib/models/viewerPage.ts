@@ -12,7 +12,9 @@ export function viewerPage(): string {
 </head><body><canvas id="c"></canvas><script>
 (function () {
   var post = function (m) { try { window.ReactNativeWebView.postMessage(JSON.stringify(m)); } catch (e) { (window.__msgs = window.__msgs || []).push(m); } };
+  window.addEventListener('error', function (e) { post({ t: 'error', message: String(e.message || e) }); });
   var canvas = document.getElementById('c');
+  canvas.addEventListener('webglcontextlost', function () { post({ t: 'error', message: 'webgl context lost' }); });
   var gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true });
   if (!gl) { post({ t: 'error', message: 'no webgl2' }); return; }
 
@@ -68,7 +70,7 @@ export function viewerPage(): string {
       var r = Math.max(Math.hypot(m.size[0], m.size[1], m.size[2]) / 2, 1);
       home = { yaw: -2.18, pitch: 0.5, dist: r / Math.sin(FOV / 2) * 1.08, target: [cx, cy, cz] };
       reset();
-      post({ t: 'shown', triangles: meshCount / 3 });
+      post({ t: 'shown', triangles: meshCount / 3, w: canvas.clientWidth, h: canvas.clientHeight });
     } catch (e) { post({ t: 'error', message: String(e && e.message || e) }); }
   };
 
