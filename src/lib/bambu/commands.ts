@@ -1,4 +1,5 @@
 /** MQTT request payloads understood by Bambu printers (LAN / developer mode). */
+import { isAmsHt, trayNumber } from './state';
 
 export type Command = Record<string, unknown>;
 
@@ -224,8 +225,8 @@ export function loadFilament(amsId: number, slot: number, nozzleTemp: number, cu
       sequence_id: nextSeq(),
       command: 'ams_change_filament',
       ams_id: amsId,
-      slot_id: ext ? 0 : slot,
-      target: ext ? 254 : amsId * 4 + slot,
+      slot_id: ext || isAmsHt(amsId) ? 0 : slot,
+      target: trayNumber(amsId, slot),
       curr_temp: Math.round(currentTemp),
       tar_temp: Math.round(nozzleTemp),
     },

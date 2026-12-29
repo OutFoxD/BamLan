@@ -1,12 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { StyleSheet } from 'react-native';
-import { WebView, WebViewMessageEvent } from 'react-native-webview';
 
-import { DECODER_HTML } from '@/lib/camera/decoderHtml';
 import { RtspHandle, startRtsp, StreamOpener } from '@/lib/camera/rtsp';
 import { registerStill } from '@/lib/camera/stills';
 import { toBase64 } from '@/lib/net/bytes';
 import { openTcp, openTls } from '@/lib/net/tls';
+import { DecoderHandle, DecoderView } from './DecoderView';
 
 const open: StreamOpener = (host, port, tls, timeoutMs) =>
   tls ? openTls(host, port, timeoutMs) : openTcp(host, port, timeoutMs);
@@ -16,7 +14,8 @@ const MAX_IN_FLIGHT = 20;
 
 /**
  * X1 / P2 / H2 camera: our own RTSP client pulls H.264 over TLS, and a
- * WebView decodes it with the phone's hardware decoder (WebCodecs).
+ * WebView decodes it with the phone's hardware decoder (WebCodecs). In the browser version
+ * the RTSP connection goes through the BamLan helper and an iframe decodes (DecoderView).
  */
 export function H264Camera({
   url,
@@ -28,8 +27,7 @@ export function H264Camera({
   stillKey?: string;
   onState: (s: { playing: boolean; error: string | null }) => void;
 }) {
-  // WebView's default generic (undefined) collapses its props to `never`; `object` fixes that.
-  const web = useRef<WebView<object>>(null);
+  const web = useRef<DecoderHandle | null>(null);
   const rtsp = useRef<RtspHandle | null>(null);
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const sent = useRef(0);
@@ -46,7 +44,7 @@ export function H264Camera({
         new Promise((resolve) => {
           if (!playing.current) return resolve(null);
           stills.current.push(resolve);
-          web.current?.postMessage('S');
+          web.current?.post('S');
           setTimeout(() => {
             const i = stills.current.indexOf(resolve);
             if (i >= 0) stills.current.splice(i, 1);
@@ -64,7 +62,7 @@ export function H264Camera({
     rtsp.current?.stop();
     needKey.current = true;
     rtsp.current = startRtsp(url, open, {
-      onInfo: (info) => web.current?.postMessage('C' + info.codec),
+      onInfo: (info) => web.current?.post('C' + info.codec),
       onFrame: (au) => {
         // The decoder is behind (or paused, as when the app is in the background): drop every
         // frame, keyframes too, until it catches up. Queued keyframes would later play as a
@@ -76,7 +74,7 @@ export function H264Camera({
         if (needKey.current && !au.key) return;
         needKey.current = false;
         sent.current++;
-        web.current?.postMessage((au.key ? 'K' : 'D') + toBase64(au.data));
+        web.current?.post((au.key ? 'K' : 'D') + toBase64(au.data));
       },
       onError: (message) => {
         playing.current = false;
@@ -96,10 +94,10 @@ export function H264Camera({
     };
   }, []);
 
-  const onMessage = (e: WebViewMessageEvent) => {
+  const onMessage = (data: string) => {
     let m: any;
     try {
-      m = JSON.parse(e.nativeEvent.data);
+      m = JSON.parse(data);
     } catch {
       return;
     }
@@ -120,27 +118,5 @@ export function H264Camera({
     }
   };
 
-  return (
-    <WebView<object>
-      ref={web}
-      style={[StyleSheet.absoluteFill, styles.web]}
-      containerStyle={styles.web}
-      // WebCodecs needs a secure context, hence the https base URL.
-      source={{ html: DECODER_HTML, baseUrl: 'https://bamlan.local/' }}
-      originWhitelist={['*']}
-      onMessage={onMessage}
-      javaScriptEnabled
-      scrollEnabled={false}
-      overScrollMode="never"
-      setSupportMultipleWindows={false}
-      allowsInlineMediaPlayback
-      mediaPlaybackRequiresUserAction={false}
-      androidLayerType="hardware"
-      pointerEvents="none"
-    />
-  );
+  return <DecoderView handleRef={web} onMessage={onMessage} />;
 }
-
-const styles = StyleSheet.create({
-  web: { backgroundColor: '#131218' },
-});

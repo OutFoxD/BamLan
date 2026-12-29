@@ -1,6 +1,7 @@
 /**
- * Web stub: the web build only runs the demo printer and can't save files.
- * Same exports as local.ts.
+ * Browser version (printers through the BamLan helper). Files from the SD card are kept in
+ * memory and handed to the browser: opened in a tab (videos, pictures) or downloaded.
+ * No models, firmware files or thumbnails here. Same exports as local.ts.
  */
 export interface LocalFile {
   uri: string;
@@ -8,9 +9,9 @@ export interface LocalFile {
   size: number;
 }
 
-export const canKeepFiles = false;
+export const canKeepFiles = true;
 
-const unsupported = () => new Error('Saving files needs the Android/iOS app');
+const unsupported = () => new Error('This needs the BamLan app on a phone');
 
 export async function downloadFirmware(
   _url: string,
@@ -40,19 +41,49 @@ export function cachedCopy(_printerId: string, _remotePath: string, _size: numbe
 
 export function newCopy(
   _printerId: string,
-  _remotePath: string,
+  remotePath: string,
 ): { write: (chunk: Uint8Array) => Promise<void>; finish: () => LocalFile; discard: () => void } {
-  throw unsupported();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  return {
+    write: async (chunk) => {
+      parts.push(chunk.slice());
+      size += chunk.length;
+    },
+    finish: () => ({
+      uri: URL.createObjectURL(new Blob(parts as BlobPart[])),
+      name: remotePath.split('/').pop() || 'file',
+      size,
+    }),
+    discard: () => {
+      parts.length = 0;
+    },
+  };
 }
 
 export function forgetCopy(_printerId: string, _remotePath: string) {}
 
-export async function openInApp(_f: LocalFile, _mimeType: string): Promise<boolean> {
-  return false;
+/** Videos and pictures open in a new tab; anything else is downloaded (see share). */
+export async function openInApp(f: LocalFile, mimeType: string): Promise<boolean> {
+  if (!/^(video|image)\//.test(mimeType)) return false;
+  const typed = await retype(f, mimeType);
+  return !!window.open(typed, '_blank');
 }
 
-export async function share(_f: LocalFile, _mimeType: string): Promise<void> {
-  throw unsupported();
+/** Downloads the file, as the browser does with any download. */
+export async function share(f: LocalFile, mimeType: string): Promise<void> {
+  const a = document.createElement('a');
+  a.href = await retype(f, mimeType);
+  a.download = f.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+async function retype(f: LocalFile, mimeType: string): Promise<string> {
+  if (!f.uri.startsWith('blob:')) return f.uri;
+  const blob = await (await fetch(f.uri)).blob();
+  return URL.createObjectURL(new Blob([blob], { type: mimeType || 'application/octet-stream' }));
 }
 
 export function snapshotFile(_key: string, _bytes?: Uint8Array): string {

@@ -6,7 +6,7 @@ import { cmd } from '@/lib/bambu/commands';
 import type { ConnSnapshot, PrinterLink } from '@/lib/bambu/connection';
 import { Hold, hold } from '@/lib/bambu/holds';
 import { restartDemo } from '@/lib/bambu/demo';
-import { isActive, PrinterStatus, printErrorPlace, trayAt } from '@/lib/bambu/state';
+import { isActive, isAmsHt, PrinterStatus, printErrorPlace, trayAt, trayPlace } from '@/lib/bambu/state';
 import { activeTray, clockIn, duration, filamentColor, jobColor, progressColor, STATE_LABEL } from '@/lib/format';
 import { hmsLevel, printErrorText } from '@/lib/bambu/messages';
 import { C, S, inkOn, needsEdge, themedStyles } from '@/theme/tokens';
@@ -189,8 +189,8 @@ function ActivityPanel({ p, link, onSent }: { p: PrinterStatus; link: PrinterLin
     ? null
     : tray.amsId === 255
       ? 'external spool'
-      : p.ams.length > 1
-        ? `AMS ${tray.amsId + 1}, slot ${tray.slot + 1}`
+      : p.ams.length > 1 || isAmsHt(tray.amsId)
+        ? trayPlace(tray, p.ams)
         : `slot ${tray.slot + 1}`;
   const last = p.jobName && (p.state === 'finished' || p.state === 'failed') ? p.jobName : null;
   return (

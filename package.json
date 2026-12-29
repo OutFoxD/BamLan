@@ -68,7 +68,8 @@
     "test:filament": "tsx test/filament.test.ts",
     "test:slicer": "tsx test/slicer.test.ts",
     "test:printables": "tsx test/printables.test.ts",
-    "test:models": "tsx test/models.test.ts"
+    "test:models": "tsx test/models.test.ts",
+    "test:bridge": "tsx test/bridge.test.ts"
   },
   "license": "PolyForm-Noncommercial-1.0.0",
   "private": true

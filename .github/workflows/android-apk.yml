@@ -7,9 +7,13 @@
 # which installed GitHub builds find and install on their next start (src/store/appUpdate.ts).
 # Bump the version first (npm run bump), so each build has its own.
 #
-# The release also carries the web demo (bamlan-web-demo.zip, built for /bamlan). The
+# The release also carries the browser version (bamlan-web-demo.zip, built for /bamlan). The
 # portfolio repo (OutFoxD/Project-Portfolio, .github/workflows/bamlan-demo.yml) checks for a
-# newer release every hour and puts it on protofox.at/bamlan, so the demo matches the app.
+# newer release every hour and puts it on protofox.at/bamlan, so it matches the app.
+#
+# And the BamLan helper (bridge/), which lets that browser version reach the printers:
+# single executables for Windows and Linux (x64, arm64 for Raspberry Pi) with the app inside,
+# the plain script for Node, and a Docker image on ghcr.io/outfoxd/bamlan-bridge.
 name: Android APK
 
 on:
@@ -17,6 +21,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: android-apk
@@ -79,6 +84,60 @@ jobs:
           (cd web-demo && zip -qr ../bamlan-web-demo.zip .)
           ls -l bamlan-web-demo.zip
 
+      # The helper steps can't hold back the app's release: if one fails, the release goes
+      # out with whatever helper files were built.
+      - name: Helper (Windows, Linux, Raspberry Pi)
+        id: helper
+        continue-on-error: true
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          NODE_V=$(node -v)
+          mkdir -p node-bin
+          curl -fsSL "https://nodejs.org/dist/$NODE_V/win-x64/node.exe" -o node-bin/node-win-x64.exe
+          curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-arm64.tar.xz" \
+            | tar -xJ -C node-bin --strip-components=2 "node-$NODE_V-linux-arm64/bin/node"
+          mv node-bin/node node-bin/node-linux-arm64
+          cp "$(command -v node)" node-bin/node-linux-x64
+          node bridge/build.mjs web-demo helper "$V" \
+            "node-bin/node-win-x64.exe=bamlan-bridge-$V-windows-x64.exe" \
+            "node-bin/node-linux-x64=bamlan-bridge-$V-linux-x64" \
+            "node-bin/node-linux-arm64=bamlan-bridge-$V-linux-arm64"
+          cp helper/bamlan-bridge.cjs "helper/bamlan-bridge-$V.cjs"
+          # Docker build context
+          mkdir -p helper/docker
+          cp bridge/Dockerfile helper/bamlan-bridge.cjs helper/docker/
+          cp -r web-demo helper/docker/web
+          ls -l helper
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.helper.outcome == 'success'
+        continue-on-error: true
+
+      - uses: docker/login-action@v3
+        if: steps.helper.outcome == 'success'
+        continue-on-error: true
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Helper Docker image
+        if: steps.helper.outcome == 'success'
+        continue-on-error: true
+        uses: docker/build-push-action@v6
+        with:
+          context: helper/docker
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/outfoxd/bamlan-bridge:${{ steps.version.outputs.version }}
+            ghcr.io/outfoxd/bamlan-bridge:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/OutFoxD/BamLan
+            org.opencontainers.image.description=BamLan helper: lets BamLan in a browser reach Bambu Lab printers on the local network
+            org.opencontainers.image.licenses=PolyForm-Noncommercial-1.0.0
+
       # The app shows the "- " lines of these notes next to an update (src/lib/update/releases.ts).
       - name: Release notes
         env:
@@ -94,6 +153,11 @@ jobs:
               git log --no-merges -10 --format='- %s'
             fi
             echo
+            echo "**On a computer:** open https://protofox.at/bamlan and run the BamLan helper on your network:"
+            echo "bamlan-bridge-$V-windows-x64.exe (Windows), the linux-x64 / linux-arm64 file (Linux, Raspberry Pi),"
+            echo "or Docker: \`docker run -d --network host --restart unless-stopped ghcr.io/outfoxd/bamlan-bridge\`."
+            echo "See bridge/README.md."
+            echo
             echo "Preview build from commit ${GITHUB_SHA::7}. Built on GitHub Actions."
           } > notes.md
           cat notes.md
@@ -104,5 +168,10 @@ jobs:
           V: ${{ steps.version.outputs.version }}
         run: |
           gh release delete "v$V" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "v$V" "bamlan-$V.apk" bamlan-web-demo.zip --prerelease --target "$GITHUB_SHA" \
+          FILES=("bamlan-$V.apk" bamlan-web-demo.zip)
+          for f in "helper/bamlan-bridge-$V-windows-x64.exe" "helper/bamlan-bridge-$V-linux-x64" \
+                   "helper/bamlan-bridge-$V-linux-arm64" "helper/bamlan-bridge-$V.cjs"; do
+            [ -f "$f" ] && FILES+=("$f")
+          done
+          gh release create "v$V" "${FILES[@]}" --prerelease --target "$GITHUB_SHA" \
             --title "BamLan $V" --notes-file notes.md

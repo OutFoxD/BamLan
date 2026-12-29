@@ -293,13 +293,47 @@ function jobState(gcodeState: string): JobState {
   }
 }
 
+/**
+ * The printer's number for a tray (tray_now / tray_tar / tray_pre, ams_mapping, load
+ * targets): AMS and AMS 2 Pro units 0–3 have four slots each (unit * 4 + slot), AMS HT
+ * units are 128–135 with one slot (the unit's own id), 254 is the external spool.
+ */
+export function trayNumber(amsId: number, slot: number): number {
+  if (amsId === 255) return 254;
+  if (isAmsHt(amsId)) return amsId;
+  return amsId * 4 + slot;
+}
+
+/** AMS HT units have ids 128–135 and one slot. */
+export const isAmsHt = (amsId: number) => amsId >= 128 && amsId < 254;
+
+/**
+ * A unit's name: "AMS" / "AMS 2" for four-slot units, "AMS HT" / "AMS HT 2" for AMS HT
+ * units. With the printer's units, numbers only show when there are several of a kind.
+ */
+export function amsName(amsId: number, units?: { id: number }[]): string {
+  if (isAmsHt(amsId)) {
+    const several = units ? units.filter((u) => isAmsHt(u.id)).length > 1 : amsId > 128;
+    return several ? `AMS HT ${amsId - 127}` : 'AMS HT';
+  }
+  const several = units ? units.filter((u) => !isAmsHt(u.id)).length > 1 : true;
+  return several ? `AMS ${amsId + 1}` : 'AMS';
+}
+
+/** Where a tray is, for people: "AMS 2, slot 3", "AMS HT", "External spool". */
+export function trayPlace(t: { amsId: number; slot: number }, units?: { id: number }[]): string {
+  if (t.amsId === 255) return 'External spool';
+  if (isAmsHt(t.amsId)) return amsName(t.amsId, units);
+  return `${amsName(t.amsId, units)}, slot ${t.slot + 1}`;
+}
+
 function trayFrom(raw: any, amsId: number, activeGlobal: number | null): Tray {
   const slot = num(raw?.id, 0);
   const type = typeof raw?.tray_type === 'string' ? raw.tray_type : '';
   const empty = !type;
   const remain = num(raw?.remain, -1);
   const colors = Array.isArray(raw?.cols) && raw.cols.length > 1 ? raw.cols.map(color) : [];
-  const global = amsId === 255 ? 254 : amsId * 4 + slot;
+  const global = trayNumber(amsId, slot);
   return {
     amsId,
     slot,
@@ -362,7 +396,7 @@ export function normalize(raw: RawReport, version?: RawReport): PrinterStatus {
     const g = num(raw, 255);
     if (g === 255) return null;
     if (g === 254) return external && !external.empty ? { amsId: 255, slot: 0 } : null;
-    const t = ams.flatMap((u) => u.trays).find((x) => x.amsId * 4 + x.slot === g);
+    const t = ams.flatMap((u) => u.trays).find((x) => trayNumber(x.amsId, x.slot) === g);
     return t && !t.empty ? { amsId: t.amsId, slot: t.slot } : null;
   };
   const trayTarget = refAt(amsRoot.tray_tar);

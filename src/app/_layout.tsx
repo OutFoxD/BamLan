@@ -10,16 +10,17 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IncomingFiles } from '@/components/IncomingFiles';
+import { findHelper, subscribeHelper } from '@/lib/net/bridge';
 import { loadAppearance } from '@/store/appearance';
 import { startAppUpdates } from '@/store/appUpdate';
 import { loadNotifySettings } from '@/store/notifySettings';
 import { printers } from '@/store/printers';
 import { startPrintWatch } from '@/store/printWatch';
-import { C, useTheme } from '@/theme/tokens';
+import { C, themedStyles, useTheme } from '@/theme/tokens';
 
 const appearance = loadAppearance();
 const notifySettings = loadNotifySettings();
@@ -54,34 +55,66 @@ export default function RootLayout() {
     return () => sub.remove();
   }, []);
 
+  // Browser version: printers are reached through the BamLan helper. Once it's found (now
+  // or after "Connect"), every printer tries again right away.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    let was = '';
+    const off = subscribeHelper((s) => {
+      if (s.status === 'found' && was !== 'found') printers.setActive(true);
+      was = s.status;
+    });
+    void findHelper();
+    return off;
+  }, []);
+
   return (
     <SafeAreaProvider>
       <StatusBar style={C.bar} />
       {fontsLoaded && ready ? <IncomingFiles /> : null}
       {fontsLoaded && ready ? (
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: C.base },
-            animation: 'slide_from_right',
-          }}
-        >
-          <Stack.Screen name="index" />
-          <Stack.Screen name="printer/[id]" />
-          <Stack.Screen name="edit" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="about" />
-          <Stack.Screen name="settings" />
-          <Stack.Screen name="firmware" />
-          <Stack.Screen name="files" />
-          <Stack.Screen name="debug" />
-          <Stack.Screen name="models" />
-          <Stack.Screen name="printables" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="slice" />
-          <Stack.Screen name="model" />
-        </Stack>
+        <View style={Platform.OS === 'web' ? desktop.outer : desktop.none}>
+          <View style={Platform.OS === 'web' ? desktop.column : desktop.none}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: C.base },
+                animation: 'slide_from_right',
+              }}
+            >
+              <Stack.Screen name="index" />
+              <Stack.Screen name="printer/[id]" />
+              <Stack.Screen name="edit" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+              <Stack.Screen name="about" />
+              <Stack.Screen name="settings" />
+              <Stack.Screen name="firmware" />
+              <Stack.Screen name="files" />
+              <Stack.Screen name="debug" />
+              <Stack.Screen name="models" />
+              <Stack.Screen name="printables" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+              <Stack.Screen name="slice" />
+              <Stack.Screen name="model" />
+            </Stack>
+          </View>
+        </View>
       ) : (
         <View style={{ flex: 1, backgroundColor: C.base }} />
       )}
     </SafeAreaProvider>
   );
 }
+
+// Browser version on a wide screen: the app keeps a phone-like column in the middle.
+const desktop = themedStyles(() => ({
+  none: { flex: 1 },
+  outer: { flex: 1, backgroundColor: C.base },
+  column: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: C.line,
+  },
+}));

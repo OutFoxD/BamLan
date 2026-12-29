@@ -2,7 +2,7 @@ import { dbgError } from '@/lib/debug';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CatalogResult, FirmwareCatalog } from '@/components/FirmwareCatalog';
@@ -46,6 +46,19 @@ export default function FirmwareScreen() {
   useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const link = useLink(id);
+  if (Platform.OS === 'web') {
+    // The firmware list comes from bambulab.com through a hidden WebView, which browsers can't do.
+    return (
+      <View style={styles.screen}>
+        <Header title="Firmware" back />
+        <View style={{ padding: S.xl, gap: S.l }}>
+          <Txt v="body" color={C.muted}>
+            Firmware updates need the BamLan app on a phone. Everything else works here through the helper.
+          </Txt>
+        </View>
+      </View>
+    );
+  }
   if (!link) {
     return (
       <View style={styles.screen}>

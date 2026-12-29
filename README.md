@@ -12,6 +12,7 @@ A clean, ad-free phone app for Bambu Lab printers in **LAN-only mode**. It talks
 - Notifications (Android): print finished with a camera photo, failed or stopped, paused with the reason, the printer needs attention, lost connection, first layer done. While a print runs, BamLan stays connected in the background and shows the progress in a notification.
 - Updates itself (APK from GitHub releases): checks on start, downloads a newer version and hands it to Android's installer. Can be turned off in Settings. Not in Play Store builds.
 - Several printers at once, plus a built-in demo printer
+- On a computer: the same app in a browser at **https://protofox.at/bamlan**, with the small **BamLan helper** running on your network (Windows, Linux, Raspberry Pi or Docker) to reach the printers. See [bridge/README.md](bridge/README.md).
 - Models (experimental): browse Printables in the app and keep downloaded STL/3MF files, or open them from the phone; slice them for the A1 mini with Kiri:Moto (runs on the phone, loaded from grid.space) and start the print. Our own simple start G-code: no bed levelling or nozzle wipe yet.
 
 Built with Expo SDK 58, Expo Router and TypeScript.
@@ -103,6 +104,7 @@ npm run test:features   # per-model controls, preheat, filament and warm-up comm
 npm run test:firmware   # firmware versions, wiki/download-page parsing, when an SD update is allowed
 npm run test:sdcard     # shared SD card connection against an in-process FTP server, demo card
 npm run test:ftps       # FTPS client against vsftpd set up like a printer (needs root and vsftpd)
+npm run test:bridge     # the BamLan helper with the browser side: TLS, MQTT, FTPS session reuse (vsftpd, root), UDP, safety
 ```
 
 `test:camera` needs `python3.12`, `python3-gi`, `gir1.2-gst-rtsp-server-1.0` and the GStreamer good/ugly plugins (`apt install …` on Debian/Ubuntu).

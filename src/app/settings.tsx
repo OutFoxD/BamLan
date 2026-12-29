@@ -1,10 +1,11 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Linking, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Header } from '@/components/Header';
+import { HelperPanel } from '@/components/HelperPanel';
 import { Btn, Panel, tap, Txt } from '@/components/ui';
 import { setAppearance } from '@/store/appearance';
 import {
@@ -36,6 +37,7 @@ export default function Settings() {
     <View style={styles.screen}>
       <Header title="Settings" back />
       <ScrollView contentContainerStyle={{ padding: S.l, gap: S.m, paddingBottom: insets.bottom + S.xxl }}>
+        {Platform.OS === 'web' ? <HelperPanel /> : null}
         <Panel style={{ gap: S.l }}>
           <Txt v="title">Colours</Txt>
           <View style={styles.grid} onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>

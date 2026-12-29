@@ -1,6 +1,7 @@
 /**
- * The page inside the camera WebView: decodes H.264 with WebCodecs (hardware
- * decoder on Android/iOS) and paints frames onto a canvas.
+ * The page inside the camera WebView (in browsers: an iframe, see DecoderView.web.tsx):
+ * decodes H.264 with WebCodecs (hardware decoder on Android/iOS) and paints frames onto a
+ * canvas.
  *
  * In:  'C<codec>'            configure the decoder
  *      'K<base64>' / 'D<base64>'  key / delta access unit (Annex-B)
@@ -8,7 +9,8 @@
  * Out: JSON {t:'ready'} | {t:'stat',decoded,recv,queue} | {t:'size',w,h} | {t:'error',m}
  *      | {t:'still', d: JPEG data URI or null}
  *
- * WebCodecs only exists in secure contexts, so load this with an https baseUrl.
+ * WebCodecs only exists in secure contexts, so load this with an https baseUrl (in
+ * browsers: the page itself must be https or localhost).
  */
 export const DECODER_HTML = `<!doctype html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -22,7 +24,8 @@ canvas{width:100%;height:100%;object-fit:contain;display:block}
   var canvas = document.getElementById('c');
   var ctx = canvas.getContext('2d');
   var decoder = null, codec = null, needKey = true, decoded = 0, recv = 0, errors = 0, ts = 0, lastW = 0, lastH = 0;
-  function post(o){ var s = JSON.stringify(o); if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s); else if (window.__out) window.__out(s); }
+  var inApp = !!window.ReactNativeWebView;
+  function post(o){ var s = JSON.stringify(o); if (inApp) window.ReactNativeWebView.postMessage(s); else if (window.__out) window.__out(s); else if (window.parent !== window) window.parent.postMessage({ bamlanDecoder: s }, '*'); }
   function fail(m){ post({t:'error', m:m}); }
   function b64(s){ var bin = atob(s), u = new Uint8Array(bin.length); for (var i=0;i<bin.length;i++) u[i] = bin.charCodeAt(i); return u; }
   function output(frame){
@@ -42,7 +45,12 @@ canvas{width:100%;height:100%;object-fit:contain;display:block}
   }
   function configure(c){
     codec = c; needKey = true;
-    if (typeof VideoDecoder === 'undefined') { fail('This phone can\\u2019t decode the camera video (no WebCodecs in its WebView). Updating Android System WebView may help.'); return; }
+    if (typeof VideoDecoder === 'undefined') {
+      fail(inApp || window.isSecureContext
+        ? 'This phone can\\u2019t decode the camera video (no WebCodecs in its WebView). Updating Android System WebView may help.'
+        : 'Browsers only decode this camera\\u2019s video on https pages or on the helper\\u2019s own computer. Open protofox.at/bamlan for the camera.');
+      return;
+    }
     var tries = [c, 'avc1.640028', 'avc1.4d401f', 'avc1.42e01f'];
     (function next(i){
       if (i >= tries.length) { fail('This phone has no decoder for the camera video (' + c + ')'); return; }

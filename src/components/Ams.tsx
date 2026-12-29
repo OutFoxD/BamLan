@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { loadFilament, spoolNozzleTemp, unloadFilament } from '@/lib/bambu/commands';
 import type { PrinterLink } from '@/lib/bambu/connection';
 import type { ModelInfo } from '@/lib/bambu/models';
-import type { AmsUnit, PrinterStatus, Tray } from '@/lib/bambu/state';
+import { amsName, trayPlace, type AmsUnit, type PrinterStatus, type Tray } from '@/lib/bambu/state';
 import { activeTray } from '@/lib/format';
 import { C, R, S, inkOn, needsEdge, readable, themedStyles } from '@/theme/tokens';
 import { FilamentColorSheet } from './FilamentColorSheet';
@@ -80,7 +80,7 @@ export function Ams({
         ) : null}
       </View>
       {p.ams.map((u) => (
-        <Unit key={u.id} unit={u} title={p.ams.length > 1 ? `AMS ${u.id + 1}` : 'AMS'} onPick={setPicked} />
+        <Unit key={u.id} unit={u} title={amsName(u.id, p.ams)} onPick={setPicked} />
       ))}
       {ext ? (
         <View>
@@ -242,7 +242,7 @@ function SpoolSheet({
   onEditColour: () => void;
 }) {
   const ext = tray.amsId === 255;
-  const where = ext ? 'External spool' : `AMS ${tray.amsId + 1}, slot ${tray.slot + 1}`;
+  const where = trayPlace(tray);
   const range = tray.nozzleMin > 0 && tray.nozzleMax > 0 ? `${tray.nozzleMin}–${tray.nozzleMax}°` : null;
   const facts = [
     range ? ['Nozzle', range] : null,

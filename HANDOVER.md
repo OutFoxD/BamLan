@@ -47,6 +47,19 @@ the work in progress and how to continue it.
 - New: print ready-made G-code (EasyPrint can slice for the A1 mini and X1C) from Models.
 - The A1 mini was unreachable (EHOSTUNREACH at 192.168.188.130): off or a new IP.
 
+### 2026-12-29 browser version + helper, AMS HT (1.1.16)
+- Asked: host the app on protofox.at so it works on the desktop in the same network. Browsers
+  can't open the printers' TLS/UDP, so: the BamLan helper (bridge/, see AGENTS) on Windows,
+  Linux or Docker ("both" was the answer: on the PC and on always-on devices). Tested here:
+  `npm run test:bridge` (TLS, MQTT, FTPS with require_ssl_reuse, UDP, safety) and the built
+  web app in Chromium against a fake printer through the helper. Untested: Windows exe on a
+  real PC (SmartScreen, Chrome's Local Network Access prompt from protofox.at), Docker on a
+  Pi, discovery through the helper on a real network, the X1C camera in the browser.
+- The desktop layout is the phone column centred (max 720 px). A real wide layout (camera
+  beside the controls) would be the next step for desktop.
+- AMS HT showed as "AMS 129": units are 128–135, one slot, tray number = unit id. Fixed with
+  trayNumber/amsName (test in features).
+
 ### 2026-12-06 22:21 open with BamLan (1.1.15)
 - 1.1.14 on the phone: thumbnails worked (61k triangles in 434 ms), preview sent. The user
   wants BamLan as a standalone STL viewer (Open with / Share from file managers) and said

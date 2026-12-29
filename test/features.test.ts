@@ -17,7 +17,7 @@ import {
 } from '../src/lib/bambu/commands';
 import { modelInfo, modelFromSerial } from '../src/lib/bambu/models';
 import { hexToHsv, hsvToHex, normalizeHex } from '../src/lib/color';
-import { normalize } from '../src/lib/bambu/state';
+import { amsName, normalize, trayAt, trayPlace } from '../src/lib/bambu/state';
 
 const tests: [string, () => Promise<void> | void][] = [];
 const test = (n: string, f: () => Promise<void> | void) => tests.push([n, f]);
@@ -144,6 +144,39 @@ test('A1 mini report: no AMS lite sensors, external spool kept, spool temp range
   assert.equal(s.external?.active, true);
   assert.equal(s.external?.remain, null);
   assert.equal(spoolNozzleTemp(s.external!), 255);
+});
+
+test('AMS HT (unit 128, one slot): name, active tray, target and load command', () => {
+  const tray = (id: number, type: string, color: string) => ({ id: String(id), tray_type: type, tray_color: color, remain: 80 });
+  const s = normalize({
+    print: {
+      ams: {
+        ams: [
+          { id: '0', tray: [tray(0, 'PLA', 'FF0000FF'), tray(1, 'PLA', '00FF00FF'), tray(2, '', '00000000'), tray(3, 'PETG', '0000FFFF')] },
+          { id: '128', temp: '45.0', humidity_raw: '12', tray: [tray(0, 'PA-CF', '222222FF')] },
+        ],
+        tray_now: '128',
+        tray_tar: '128',
+        tray_pre: '3',
+      },
+    },
+  });
+  assert.deepEqual(s.ams.map((u) => amsName(u.id, s.ams)), ['AMS', 'AMS HT']);
+  const ht = s.ams[1].trays[0];
+  assert.equal(ht.active, true, 'tray_now 128 is the AMS HT slot');
+  assert.equal(s.ams[0].trays.some((t) => t.active), false);
+  assert.equal(trayPlace(ht, s.ams), 'AMS HT');
+  assert.equal(trayPlace(s.ams[0].trays[3], s.ams), 'AMS, slot 4');
+  assert.equal(trayPlace(s.ams[0].trays[3]), 'AMS 1, slot 4');
+  assert.deepEqual(s.trayTarget, { amsId: 128, slot: 0 });
+  assert.equal(trayAt(s, s.trayTarget)?.type, 'PA-CF');
+  assert.deepEqual(s.trayPrevious, { amsId: 0, slot: 3 });
+  const load = loadFilament(128, 0, 280).print as Record<string, unknown>;
+  assert.equal(load.ams_id, 128);
+  assert.equal(load.slot_id, 0);
+  assert.equal(load.target, 128);
+  assert.equal((loadFilament(1, 2, 220).print as Record<string, unknown>).target, 6, 'four-slot units unchanged');
+  assert.equal(amsName(129, [{ id: 128 }, { id: 129 }]), 'AMS HT 2');
 });
 
 let failed = 0;

@@ -1,12 +1,13 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BuildColumn } from '@/components/BuildColumn';
 import { FoundPrinters } from '@/components/FoundPrinters';
 import { Header, IconButton } from '@/components/Header';
+import { HelperPanel, useHelper } from '@/components/HelperPanel';
 import { Btn, Dot, Txt } from '@/components/ui';
 import type { PrinterConfig } from '@/lib/bambu/connection';
 import { isActive } from '@/lib/bambu/state';
@@ -28,7 +29,10 @@ export default function Home() {
   useTheme();
   const list = usePrinterConfigs();
   const insets = useSafeAreaInsets();
-  const disco = useDiscovery();
+  // In a browser, printers are found and reached through the BamLan helper.
+  const web = Platform.OS === 'web';
+  const helper = useHelper();
+  const disco = useDiscovery(!web || helper.status === 'found');
   const savedSerials = list.map((c) => c.serial);
 
   return (
@@ -37,7 +41,9 @@ export default function Home() {
         title="Printers"
         right={
           <View style={{ flexDirection: 'row' }}>
-            <IconButton icon="cube-outline" label="Models and Printables" onPress={() => router.push('/models')} />
+            {web ? null : (
+              <IconButton icon="cube-outline" label="Models and Printables" onPress={() => router.push('/models')} />
+            )}
             <IconButton icon="cog-outline" label="Settings" onPress={() => router.push('/settings')} />
             {list.length ? <IconButton icon="plus" label="Add printer" onPress={() => router.push('/edit')} /> : null}
           </View>
@@ -50,6 +56,7 @@ export default function Home() {
           gap: S.m,
         }}
       >
+        {web && list.length && list.some((c) => !c.demo) ? <HelperPanel compact /> : null}
         {list.length ? (
           <>
             {list.map((c) => (
@@ -151,6 +158,7 @@ function Empty({ found, anyFound }: { found: ReactNode; anyFound: boolean }) {
       <Txt v="body" color={C.muted}>
         BamLan talks to your printer directly over your Wi-Fi. No cloud, no account.
       </Txt>
+      {Platform.OS === 'web' ? <HelperPanel /> : null}
       {found}
       <Txt v="body" color={C.muted} style={{ marginTop: S.s }}>
         To add one by hand, you need three things from the printer’s screen:

@@ -1,0 +1,10 @@
+# BamLan helper on a Raspberry Pi, NAS or home server: `docker compose up -d` in this folder.
+# Host networking, so the printers' UDP announcements reach it (finding printers).
+services:
+  bamlan-bridge:
+    image: ghcr.io/outfoxd/bamlan-bridge:latest
+    network_mode: host
+    restart: unless-stopped
+    # environment:
+    #   BAMLAN_PORT: "7373"
+    #   BAMLAN_ALLOW_ORIGIN: "https://example.com"   # another site that may use this helper

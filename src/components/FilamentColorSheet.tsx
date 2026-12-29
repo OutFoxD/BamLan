@@ -6,7 +6,7 @@ import { setTrayFilament, spoolNozzleTemp } from '@/lib/bambu/commands';
 import type { PrinterLink } from '@/lib/bambu/connection';
 import { hold } from '@/lib/bambu/holds';
 import type { ModelInfo } from '@/lib/bambu/models';
-import type { Tray } from '@/lib/bambu/state';
+import { trayPlace, type Tray } from '@/lib/bambu/state';
 import { FILAMENT_PALETTE, hexToHsv, hsvToHex, normalizeHex } from '@/lib/color';
 import { grabStill, hasCamera } from '@/store/cameraStill';
 import { C, R, S, inkOn, needsEdge, readable, themedStyles } from '@/theme/tokens';
@@ -44,7 +44,7 @@ export function FilamentColorSheet({
     setHexText(c);
   };
   const changed = hex !== tray.color.toUpperCase();
-  const where = tray.amsId === 255 ? 'External spool' : `AMS ${tray.amsId + 1}, slot ${tray.slot + 1}`;
+  const where = trayPlace(tray);
 
   const save = () => {
     const t = spoolNozzleTemp(tray, model.nozzleMax);
