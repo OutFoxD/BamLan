@@ -28,7 +28,8 @@ broker.on('publish', (pk, client) => {
 });
 const mqtt = tls.createServer({ key: fs.readFileSync('/tmp/e2e/key.pem'), cert: fs.readFileSync('/tmp/e2e/cert.pem') }, (s) => broker.handle(s));
 await new Promise<void>((r) => mqtt.listen(8883, '127.0.0.1', () => r()));
-const helper = await bridge.start({ port: 7373, host: '127.0.0.1', web: '/tmp/webout', quiet: true });
+// The fake printer runs on this computer, which the helper only reaches when allowed to.
+const helper = await bridge.start({ port: 7373, host: '127.0.0.1', web: '/tmp/webout', quiet: true, allowLoopback: true });
 
 const b = await chromium.launch({ args: ['--no-sandbox'] });
 const page = await b.newPage({ viewport: { width: 1280, height: 860 } });

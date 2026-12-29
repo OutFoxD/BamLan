@@ -19,8 +19,8 @@ export function openTls(host: string, port: number, timeoutMs: number, opts: Tls
   });
 }
 
-export function openTcp(host: string, port: number, timeoutMs: number): Promise<ByteStream> {
-  return openViaHelper({ host, port, tls: false, timeoutMs });
+export function openTcp(host: string, port: number, timeoutMs: number, group?: string): Promise<ByteStream> {
+  return openViaHelper({ host, port, tls: false, timeoutMs, group });
 }
 
 const ftpsGroups = new WeakMap<ByteStream, string>();
@@ -34,9 +34,10 @@ export const ftpsOpeners = {
     ftpsGroups.set(s, group);
     return s;
   },
+  // The helper only opens FTPS data ports for an open login, named by its group.
   openData: (host: string, port: number, tls: boolean, timeoutMs: number, control?: ByteStream) => {
-    if (!tls) return openTcp(host, port, timeoutMs);
     const group = control ? ftpsGroups.get(control) : undefined;
+    if (!tls) return openTcp(host, port, timeoutMs, group);
     return openTls(host, port, timeoutMs, { maxTls12: true, expectResume: true, sessionGroup: group });
   },
 };

@@ -1,7 +1,12 @@
 /**
  * The BamLan helper (bridge/bamlan-bridge.cjs) with the browser side (src/lib/net/bridge.ts,
- * tls.web.ts, udp.web.ts) over Node's built-in WebSocket:
- * - finding the helper; refusing other pages' origins and destinations outside the LAN
+ * tls.web.ts, udp.web.ts) over Node's built-in WebSocket. Three helpers: a permissive one
+ * (loopback and any port, for test servers on random ports), one with the real port policy
+ * (loopback allowed, FTPS on the test port), and one with every default.
+ * - finding the helper
+ * - safety: other sites, DNS rebinding, destinations outside the LAN and loopback, ports that
+ *   aren't printer ports, FTPS data ports without an open login, UDP ports, oversized and
+ *   malformed WebSocket frames, too many connections, inputs that used to crash it
  * - a TLS echo server: both directions, 5 MB with backpressure, half-close
  * - a fake printer (aedes MQTT behind TLS): status and commands, like the app
  * - vsftpd that requires TLS session reuse on data connections (like the X1C): list,
@@ -59,7 +64,10 @@ async function waitFor<T>(fn: () => T | undefined | false | null, ms = 5000, lab
   }
 }
 
-let helperPort = 0;
+let helperPort = 0; // permissive
+let strictPort = 0; // real port policy, loopback allowed, FTPS control on 2996
+let defaultPort = 0; // every default
+const use = (port: number) => setHelperAddress(`127.0.0.1:${port}`);
 let creds: { key: Buffer; cert: Buffer };
 
 // ------------------------------------------------------------------ helper found / refused
@@ -74,46 +82,98 @@ test('finds the helper; a wrong address says it is not running', async () => {
   assert.equal(s.info?.web, true);
 });
 
-test('refuses destinations outside the local network and pages from other sites', async () => {
-  await assert.rejects(openTls('8.8.8.8', 443, 3000), /isn't on the local network/);
-  await assert.rejects(openTls('example.com', 443, 3000), /isn't on the local network|Can't find/);
-  const upgrade = (origin?: string) =>
-    new Promise<number>((resolve) => {
-      const req = http.request({
-        host: '127.0.0.1',
-        port: helperPort,
-        path: '/bridge?op=info',
-        headers: {
-          Connection: 'Upgrade',
-          Upgrade: 'websocket',
-          'Sec-WebSocket-Version': '13',
-          'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
-          ...(origin ? { Origin: origin } : {}),
-        },
-      });
-      req.on('upgrade', (res, sock) => {
-        sock.destroy();
-        resolve(res.statusCode ?? 0);
-      });
-      req.on('response', (res) => resolve(res.statusCode ?? 0));
-      req.on('error', () => resolve(-1));
-      req.end();
+function upgradeStatus(port: number, origin?: string, host?: string, path = '/bridge?op=info') {
+  return new Promise<number>((resolve) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port,
+      path,
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+        ...(origin ? { Origin: origin } : {}),
+        ...(host ? { Host: host } : {}),
+      },
     });
-  assert.equal(await upgrade('https://evil.example'), 403);
-  assert.equal(await upgrade('null'), 403);
-  assert.equal(await upgrade('https://protofox.at'), 101);
-  assert.equal(await upgrade(`http://127.0.0.1:${helperPort}`), 101, 'its own page');
-  assert.equal(await upgrade('http://localhost:8081'), 101, 'the dev server');
+    req.on('upgrade', (res, sock) => {
+      sock.destroy();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('response', (res) => resolve(res.statusCode ?? 0));
+    req.on('error', () => resolve(-1));
+    req.end();
+  });
+}
+
+test('pages: protofox.at and its own page only; no other sites, no DNS rebinding', async () => {
+  const p = strictPort;
+  assert.equal(await upgradeStatus(p, 'https://protofox.at'), 101);
+  assert.equal(await upgradeStatus(p, `http://127.0.0.1:${p}`, `127.0.0.1:${p}`), 101, 'its own page');
+  assert.equal(await upgradeStatus(p, `http://localhost:${p}`, `localhost:${p}`), 101, 'its own page by name');
+  assert.equal(await upgradeStatus(p, `http://raspberrypi.local:${p}`, `raspberrypi.local:${p}`), 101, '.local name');
+  assert.equal(await upgradeStatus(p, 'https://evil.example'), 403);
+  assert.equal(await upgradeStatus(p, 'null'), 403);
+  assert.equal(await upgradeStatus(p, 'http://protofox.at'), 403, 'not over plain http');
+  assert.equal(await upgradeStatus(p, 'http://localhost:8081'), 403, 'other local pages need --allow-origin');
+  // DNS rebinding: evil.example pointed at this computer; origin and host agree, but the name isn't ours.
+  assert.equal(await upgradeStatus(p, `http://evil.example:${p}`, `evil.example:${p}`), 403, 'DNS rebinding');
+  assert.equal(await upgradeStatus(p, `https://evil.example:${p}`, `evil.example:${p}`), 403);
+  assert.equal(await upgradeStatus(p, `http://127.0.0.1:${p}`, `evil.example:${p}`), 403, 'origin and host differ');
+  assert.equal(await upgradeStatus(p, undefined, undefined, '/elsewhere'), 404);
+  const dev = await bridge.start({ port: 0, host: '127.0.0.1', quiet: true, origins: ['http://localhost:8081'] });
+  assert.equal(await upgradeStatus(dev.address().port, 'http://localhost:8081'), 101, '--allow-origin');
+  dev.close();
+  assert.equal(bridge.hostNameOk('pi.example.ts.net:7373', { hosts: ['pi.example.ts.net'] }), true, '--allow-host');
+  assert.equal(bridge.hostNameOk('pi.example.ts.net:7373', { hosts: [] }), false);
+});
+
+test('destinations: the local network only, not this computer, not the internet', async () => {
+  await use(defaultPort);
+  await assert.rejects(openTls('8.8.8.8', 8883, 3000), /isn't on the local network/);
+  await assert.rejects(openTls('example.com', 8883, 3000), /isn't on the local network|Can't find/);
+  await assert.rejects(openTls('127.0.0.1', 8883, 3000), /isn't on the local network/, 'loopback needs --allow-loopback');
+  await assert.rejects(openTls('[::1]', 8883, 3000), /isn't on the local network/);
+  await assert.rejects(openTls('localhost', 8883, 3000), /isn't on the local network/);
+  await assert.rejects(openTls('192.168.1.1\nFAKE LOG LINE', 8883, 3000), /Bad printer address/);
   assert.equal(bridge.ipPrivate('192.168.178.30'), true);
   assert.equal(bridge.ipPrivate('100.101.102.103'), true, 'Tailscale');
   assert.equal(bridge.ipPrivate('fd12::1'), true);
+  assert.equal(bridge.ipPrivate('::ffff:10.0.0.5'), true);
+  assert.equal(bridge.ipPrivate('127.0.0.1'), false);
+  assert.equal(bridge.ipLoopback('127.0.0.1'), true);
   assert.equal(bridge.ipPrivate('172.32.0.1'), false);
   assert.equal(bridge.ipPrivate('1.1.1.1'), false);
+});
+
+test('ports: printer ports only, not other services on the network', async () => {
+  await use(strictPort);
+  // Something that isn't a printer, on this computer (like a database).
+  const other = net.createServer((s) => s.end('+PONG\r\n'));
+  await new Promise<void>((r) => other.listen(0, '127.0.0.1', () => r()));
+  const otherPort = (other.address() as net.AddressInfo).port;
+  await assert.rejects(openTcp('127.0.0.1', otherPort, 3000), /isn't a printer port/);
+  await assert.rejects(openTls('127.0.0.1', otherPort, 3000), /isn't a printer port/);
+  await assert.rejects(openTcp('127.0.0.1', 8883, 3000), /isn't a printer port/, 'MQTT only over TLS');
+  other.close();
+  // A printer's MQTT port works.
+  const mqttLike = tls.createServer(creds, (s) => s.end());
+  const listening = await new Promise<boolean>((r) => {
+    mqttLike.once('error', () => r(false));
+    mqttLike.listen(8883, '127.0.0.1', () => r(true));
+  });
+  if (listening) {
+    const s = await openTls('127.0.0.1', 8883, 3000);
+    s.destroy();
+    mqttLike.close();
+  }
 });
 
 // ------------------------------------------------------------------ TLS echo
 
 test('TLS through the helper: both ways, 5 MB with backpressure, half-close', async () => {
+  await use(helperPort);
   const got: Buffer[] = [];
   let sawEnd = false;
   const server = tls.createServer(creds, (s) => {
@@ -154,6 +214,7 @@ test('TLS through the helper: both ways, 5 MB with backpressure, half-close', as
 });
 
 test('plain TCP (rtsp:// cameras) and a refused port', async () => {
+  await use(helperPort);
   const server = net.createServer((s) => s.end('RTSP/1.0 200 OK\r\n\r\n'));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const port = (server.address() as net.AddressInfo).port;
@@ -168,6 +229,7 @@ test('plain TCP (rtsp:// cameras) and a refused port', async () => {
 // ------------------------------------------------------------------ MQTT, as the app does it
 
 test('printer status and commands over MQTT through the helper', async () => {
+  await use(helperPort);
   const broker = await Aedes.createBroker();
   const requests: any[] = [];
   broker.authenticate = (_c, user, pass, cb) => cb(null, user === 'bblp' && pass?.toString() === CODE);
@@ -246,9 +308,13 @@ test('FTPS through the helper: data connections resume their login\'s session (v
     console.log('    (skipped: needs root and vsftpd)');
     return;
   }
+  await use(strictPort);
   const proc = vsftpd(2996, 52000);
   try {
     await sleep(500);
+    // No login, no data port: a made-up group, or none, is refused.
+    await assert.rejects(openTls('127.0.0.1', 52005, 3000, { sessionGroup: 'made-up' }), /isn't a printer port/);
+    await assert.rejects(openTcp('127.0.0.1', 52005, 3000), /isn't a printer port/);
     const cfg = { host: '127.0.0.1', port: 2996, user: FTP_USER, password: FTP_PASS, timeoutMs: 8000, ...ftpsOpeners };
     for (let login = 0; login < 2; login++) {
       const c = await FtpsClient.open(cfg, ['tls']);
@@ -271,6 +337,13 @@ test('FTPS through the helper: data connections resume their login\'s session (v
       await c.delete(`/upload-${login}.bin`);
       await c.quit();
     }
+    // After the login ends, its group no longer opens data ports.
+    await sleep(300);
+    const c = await FtpsClient.open(cfg, ['tls']);
+    await c.list('/');
+    await c.quit();
+    await sleep(300);
+    await assert.rejects(openTls('127.0.0.1', 52001, 3000, { sessionGroup: 'ftps-old' }), /isn't a printer port/);
   } finally {
     proc.kill();
   }
@@ -278,28 +351,147 @@ test('FTPS through the helper: data connections resume their login\'s session (v
 
 // ------------------------------------------------------------------ UDP
 
-test('UDP relay: announcements in, searches out', async () => {
+test('UDP: listens on 2021, sends only discovery searches; bad input does not crash it', async () => {
+  await use(strictPort);
+  // Other UDP ports can't be opened.
+  const other = new WebSocket(`ws://127.0.0.1:${strictPort}/bridge?op=udp&port=53`);
+  const refused = await new Promise<string>((r) => (other.onmessage = (e) => r(String(e.data))));
+  assert.match(refused, /isn't the printers' port/);
   const sock = createUdpSocket();
   const got: { text: string; address: string }[] = [];
   sock.on('message', (m, r) => got.push({ text: Buffer.from(m).toString(), address: r.address }));
-  await new Promise<void>((r) => sock.bind(52021, () => r()));
+  await new Promise<void>((r) => sock.bind(2021, () => r()));
   sock.addMembership('239.255.255.250');
   const tx = dgram.createSocket('udp4');
-  tx.send('NOTIFY * HTTP/1.1\r\nUSN: 00M00A123456789\r\n\r\n', 52021, '127.0.0.1');
+  tx.send('NOTIFY * HTTP/1.1\r\nUSN: 00M00A123456789\r\n\r\n', 2021, '127.0.0.1');
   await waitFor(() => got.length, 3000, 'announcement');
   assert.match(got[0].text, /NOTIFY/);
-  assert.equal(got[0].address, '127.0.0.1');
-  // a search sent through the helper
-  const rx = dgram.createSocket('udp4');
-  const heard: string[] = [];
-  rx.on('message', (m) => heard.push(m.toString()));
-  await new Promise<void>((r) => rx.bind(52022, '127.0.0.1', () => r()));
+  // Searches go to 1990; anything else (here 52022, standing in for DNS or SNMP) is dropped.
+  const listen = async (port: number) => {
+    const rx = dgram.createSocket('udp4');
+    const heard: string[] = [];
+    rx.on('message', (m) => heard.push(m.toString()));
+    await new Promise<void>((r) => rx.bind(port, '127.0.0.1', () => r()));
+    return { rx, heard };
+  };
+  const ssdp = await listen(1990);
+  const dns = await listen(52022);
   const msg = new TextEncoder().encode('M-SEARCH * HTTP/1.1\r\n\r\n');
   sock.send(msg, 0, msg.length, 52022, '127.0.0.1');
-  await waitFor(() => heard.length, 3000, 'search');
+  sock.send(msg, 0, msg.length, 1990, '127.0.0.1');
+  await waitFor(() => ssdp.heard.length, 3000, 'search');
+  await sleep(200);
+  assert.equal(dns.heard.length, 0, 'other ports dropped');
+  // This used to crash the helper.
+  const raw = new WebSocket(`ws://127.0.0.1:${strictPort}/bridge?op=udp&port=2021`);
+  await new Promise((r) => (raw.onopen = r));
+  raw.send(JSON.stringify({ t: 'send', address: '127.0.0.1', port: 99999, data: 'AA==' }));
+  raw.send(JSON.stringify({ t: 'send', address: '127.0.0.1', port: 1990, data: 'A'.repeat(100_000) }));
+  raw.send('not json');
+  raw.send(JSON.stringify(null));
+  await sleep(300);
+  assert.equal((await findHelper()).status, 'found', 'still up');
+  raw.close();
   sock.close();
   tx.close();
-  rx.close();
+  ssdp.rx.close();
+  dns.rx.close();
+});
+
+/** A raw WebSocket to the helper, to send frames a browser wouldn't. */
+function rawWs(port: number): Promise<net.Socket> {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(port, '127.0.0.1', () => {
+      s.write(
+        `GET /bridge?op=udp&port=2021 HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+          `Sec-WebSocket-Key: ${randomBytes(16).toString('base64')}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+      );
+    });
+    s.once('data', (d) => (d.toString().startsWith('HTTP/1.1 101') ? resolve(s) : reject(new Error(d.toString()))));
+    s.once('error', reject);
+  });
+}
+
+function frame(op: number, fin: boolean, payload: Buffer, announce = payload.length): Buffer {
+  const head: number[] = [(fin ? 0x80 : 0) | op];
+  if (announce < 126) head.push(0x80 | announce);
+  else if (announce < 65536) head.push(0x80 | 126, announce >> 8, announce & 255);
+  else {
+    const b = Buffer.alloc(9);
+    b[0] = 0x80 | 127;
+    b.writeBigUInt64BE(BigInt(announce), 1);
+    head.push(...b);
+  }
+  const mask = randomBytes(4);
+  const body = Buffer.from(payload);
+  for (let i = 0; i < body.length; i++) body[i] ^= mask[i & 3];
+  return Buffer.concat([Buffer.from(head), mask, body]);
+}
+
+async function closedWith(s: net.Socket): Promise<number> {
+  return new Promise((resolve) => {
+    let buf = Buffer.alloc(0);
+    s.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      for (let o = 0; o + 2 <= buf.length; ) {
+        const len = buf[o + 1] & 0x7f;
+        if ((buf[o] & 0x0f) === 0x8 && o + 4 <= buf.length) return resolve(buf.readUInt16BE(o + 2));
+        o += 2 + len;
+      }
+    });
+    s.on('close', () => resolve(-1));
+  });
+}
+
+test('WebSocket frames: too big, fragmented past the limit, malformed: closed, helper stays up', async () => {
+  let s = await rawWs(strictPort);
+  let code = closedWith(s);
+  s.write(frame(0x2, true, Buffer.alloc(0), 20 * 1024 * 1024));
+  assert.equal(await code, 1009, 'announced 20 MB');
+  s.destroy();
+  s = await rawWs(strictPort);
+  code = closedWith(s);
+  const nine = Buffer.alloc(9 * 1024 * 1024);
+  s.write(frame(0x2, false, nine));
+  s.write(frame(0x0, false, nine));
+  assert.equal(await code, 1009, 'two 9 MB pieces');
+  s.destroy();
+  s = await rawWs(strictPort);
+  code = closedWith(s);
+  s.write(frame(0x9, true, Buffer.alloc(200)));
+  assert.equal(await code, 1002, 'ping over 125 bytes');
+  s.destroy();
+  s = await rawWs(strictPort);
+  code = closedWith(s);
+  s.write(Buffer.from([0x82 | 0x40, 0x80, 1, 2, 3, 4]));
+  assert.equal(await code, 1002, 'RSV bit');
+  s.destroy();
+  s = await rawWs(strictPort);
+  code = closedWith(s);
+  s.write(frame(0x0, true, Buffer.from('x')));
+  assert.equal(await code, 1002, 'continuation without a start');
+  s.destroy();
+  await use(strictPort);
+  assert.equal((await findHelper()).status, 'found', 'still up');
+});
+
+test('at most 32 connections per client', async () => {
+  await use(helperPort);
+  const server = tls.createServer(creds, () => {});
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const port = (server.address() as net.AddressInfo).port;
+  const open: Awaited<ReturnType<typeof openTls>>[] = [];
+  try {
+    for (let i = 0; i < 32; i++) open.push(await openTls('127.0.0.1', port, 3000));
+    await assert.rejects(openTls('127.0.0.1', port, 3000), /Too many connections/);
+    open.pop()!.destroy();
+    await sleep(200);
+    open.push(await openTls('127.0.0.1', port, 3000));
+  } finally {
+    open.forEach((s) => s.destroy());
+    server.close();
+    await sleep(200);
+  }
 });
 
 // ------------------------------------------------------------------ the app's files
@@ -321,6 +513,16 @@ test('serves the app: folder and zip, routes, no way out of the folder', async (
   assert.match((await get('/bamlan/printer/abc')).body, /BamLan web test/, 'app routes fall back to index.html');
   assert.doesNotMatch((await get('/bamlan/../../../../etc/passwd')).body, /root:/);
   assert.doesNotMatch((await get('/bamlan/%2e%2e/%2e%2e/%2e%2e/etc/passwd')).body, /root:/);
+  assert.equal((await get('/bamlan/..%5c..%5c..%5cetc%5cpasswd')).status, 400, 'backslashes');
+  assert.equal((await get('/bamlan/a%00.html')).status, 400, 'NUL');
+  const head = await new Promise<http.IncomingHttpHeaders>((resolve) =>
+    http.get({ host: '127.0.0.1', port: helperPort, path: '/bamlan/' }, (res) => {
+      res.resume();
+      resolve(res.headers);
+    }),
+  );
+  assert.equal(head['x-frame-options'], 'SAMEORIGIN', 'no framing by other sites');
+  assert.equal(head['x-content-type-options'], 'nosniff');
   const zip = zipSync({ 'index.html': strToU8('<p>zipped</p>'), '_expo/static/js/a.js': strToU8('x=1') });
   const files = bridge.unzip(Buffer.from(zip));
   assert.equal(files.get('index.html').toString(), '<p>zipped</p>');
@@ -335,9 +537,13 @@ async function main() {
   fs.mkdirSync(web);
   fs.writeFileSync(path.join(web, 'index.html'), '<title>BamLan web test</title>');
   fs.writeFileSync(path.join(web, 'settings.html'), '<p>settings page</p>');
-  const server = await bridge.start({ port: 0, host: '127.0.0.1', web, quiet: true });
+  const server = await bridge.start({ port: 0, host: '127.0.0.1', web, quiet: true, allowLoopback: true, anyPort: true });
   helperPort = server.address().port;
-  await findHelper();
+  const strict = await bridge.start({ port: 0, host: '127.0.0.1', quiet: true, allowLoopback: true, ftpsPorts: [2996] });
+  strictPort = strict.address().port;
+  const defaults = await bridge.start({ port: 0, host: '127.0.0.1', quiet: true });
+  defaultPort = defaults.address().port;
+  await use(helperPort);
   let failed = 0;
   for (const [name, fn] of tests) {
     try {
@@ -349,6 +555,8 @@ async function main() {
     }
   }
   server.close();
+  strict.close();
+  defaults.close();
   console.log(failed ? `\n${failed} failed` : `\nall ${tests.length} passed`);
   process.exit(failed ? 1 : 0);
 }

@@ -47,6 +47,19 @@ the work in progress and how to continue it.
 - New: print ready-made G-code (EasyPrint can slice for the A1 mini and X1C) from Models.
 - The A1 mini was unreachable (EHOSTUNREACH at 192.168.188.130): off or a new IP.
 
+### 2026-12-29 helper security review (1.1.17)
+- Asked to check the helper for attack surfaces. 1.1.16's helper (already released) had:
+  DNS rebinding accepted (own-page check trusted Origin == Host), any localhost page
+  trusted, an open TCP relay to any port on the LAN and loopback (fake Redis answered),
+  UDP on any port, and a crash from one bad UDP message (port 99999). All fixed and each
+  kept as a test in test/bridge.test.ts (see AGENTS > BamLan helper > Security). Also: log
+  line injection, WebSocket size/fragment limits, connection limits, static-file hardening,
+  X-Frame-Options, a frame guard in the web app, checksums for the Node runtimes.
+- Open, for the user to decide: protofox.at hosts other projects and a CDN script (Leaflet
+  from unpkg) on the same origin, so they share BamLan's trust (helper access, access codes
+  in localStorage). A subdomain (bamlan.protofox.at, its own Pages site + CNAME) would
+  isolate it; then the helper's default origin should become that subdomain only.
+
 ### 2026-12-29 browser version + helper, AMS HT (1.1.16)
 - Asked: host the app on protofox.at so it works on the desktop in the same network. Browsers
   can't open the printers' TLS/UDP, so: the BamLan helper (bridge/, see AGENTS) on Windows,

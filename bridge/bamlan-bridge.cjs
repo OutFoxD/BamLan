@@ -8,9 +8,14 @@
  * FTPS data connections resuming their login's TLS session, plain TCP for rtsp:// cameras,
  * and the SSDP announcements on UDP 2021.
  *
- * Safety: only private-network destinations (10/8, 172.16/12, 192.168/16, 169.254/16,
- * 100.64/10, loopback, IPv6 ULA/link-local), and only pages from allowed origins (protofox.at,
- * this helper's own page, localhost) may use it. By default it listens on 127.0.0.1 only.
+ * It is a relay into the local network, so it relays as little as possible:
+ * - pages: only protofox.at and the helper's own page (Host checked against DNS rebinding)
+ * - destinations: private addresses only (not loopback unless --allow-loopback)
+ * - ports: the printers' own (TLS 8883 MQTT, 990 FTPS, 322 RTSPS, 6000 camera; plain 554 and
+ *   8554 RTSP), FTPS data ports only while that client's FTPS login to that printer is open
+ * - UDP: listen on 2021, send only to 2021/1990 (discovery)
+ * - limits on message size and connections; bad input never takes the helper down
+ * By default it listens on 127.0.0.1 only (--lan for the network). See bridge/README.md.
  *
  * Node 20+, no dependencies. `node bamlan-bridge.cjs --help`.
  */
@@ -30,18 +35,42 @@ const { EventEmitter } = require('node:events');
 
 const VERSION = '0.0.0-dev';
 const PROTOCOL = 1;
-const MAX_FRAME = 64 * 1024 * 1024;
 const DEFAULT_ORIGINS = ['https://protofox.at', 'https://www.protofox.at'];
+
+/** Printer ports: MQTT, FTPS control, RTSPS camera (X1/P2/H2), JPEG camera (P1/A1). */
+const TLS_PORTS = [8883, 990, 322, 6000];
+/** Plain TCP: rtsp:// custom cameras. */
+const TCP_PORTS = [554, 8554];
+const FTPS_PORTS = [990];
+const UDP_LISTEN_PORTS = [2021];
+const UDP_SEND_PORTS = [2021, 1990];
+
+/** One WebSocket message (FTPS uploads send 128 KB pieces). */
+const MAX_MESSAGE = 16 * 1024 * 1024;
+const MAX_DATAGRAM = 2048;
+const MAX_PER_CLIENT = 32;
+const MAX_TOTAL = 128;
+const MAX_GROUPS = 256;
 
 // ---------------------------------------------------------------------------
 // Options
 
+const validPort = (p) => Number.isInteger(p) && p > 0 && p < 65536;
+
 function parseArgs(argv) {
+  const list = (v) =>
+    (v || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
   const o = {
     port: Number(process.env.BAMLAN_PORT) || 7373,
     host: process.env.BAMLAN_HOST || '127.0.0.1',
     web: process.env.BAMLAN_WEB || '',
-    origins: (process.env.BAMLAN_ALLOW_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean),
+    origins: list(process.env.BAMLAN_ALLOW_ORIGIN),
+    hosts: list(process.env.BAMLAN_ALLOW_HOST).map((h) => h.toLowerCase()),
+    ports: list(process.env.BAMLAN_ALLOW_PORT).map(Number),
+    allowLoopback: process.env.BAMLAN_ALLOW_LOOPBACK === '1',
     quiet: false,
     help: false,
   };
@@ -53,24 +82,32 @@ function parseArgs(argv) {
     else if (a === '--lan') o.host = '0.0.0.0';
     else if (a === '--web') o.web = next();
     else if (a === '--allow-origin') o.origins.push(next());
+    else if (a === '--allow-host') o.hosts.push(String(next()).toLowerCase());
+    else if (a === '--allow-port') o.ports.push(Number(next()));
+    else if (a === '--allow-loopback') o.allowLoopback = true;
     else if (a === '--quiet' || a === '-q') o.quiet = true;
     else if (a === '--help' || a === '-h') o.help = true;
     else if (a === '--version' || a === '-v') o.version = true;
   }
+  o.ports = o.ports.filter(validPort);
   return o;
 }
 
 const HELP = `BamLan helper ${VERSION}: lets BamLan in a browser reach your printers.
 
-  bamlan-bridge [--lan] [--port 7373] [--allow-origin https://example.com]
+  bamlan-bridge [--lan] [--port 7373]
 
-  --lan              Listen on the whole network (others open http://<this computer>:7373),
-                     not only on this computer.
-  --host <address>   Listen on this address (default 127.0.0.1).
-  --port <port>      Port (default 7373).
-  --web <folder>     Serve the app from this folder instead of the built-in copy.
-  --allow-origin <o> Also allow pages from this origin (besides protofox.at and this helper).
-  --quiet            Log only errors.
+  --lan               Listen on the whole network (others open http://<this computer>:7373),
+                      not only on this computer.
+  --host <address>    Listen on this address (default 127.0.0.1).
+  --port <port>       Port (default 7373).
+  --allow-host <name> Also accept this name for the helper's own page (e.g. pi.example.ts.net).
+                      IP addresses, localhost, *.local and this computer's name always work.
+  --allow-port <port> Also relay to this port (e.g. a custom camera); printer ports always work.
+  --allow-origin <o>  Also let pages from this site use the helper (e.g. http://localhost:8081).
+  --allow-loopback    Also relay to this computer itself (127.0.0.1), for testing.
+  --web <folder>      Serve the app from this folder instead of the built-in copy.
+  --quiet             Log only problems.
 
 Then open https://protofox.at/bamlan (or http://127.0.0.1:7373) and add your printers.
 `;
@@ -83,63 +120,114 @@ const stamp = () => new Date().toTimeString().slice(0, 8);
 const log = (...a) => {
   if (!QUIET) console.log(stamp(), ...a);
 };
-const warn = (...a) => console.warn(stamp(), ...a);
+let warned = 0;
+let warnWindow = 0;
+/** Problems, at most 20 lines a minute (a page could try to flood the log). */
+const warn = (...a) => {
+  const now = Date.now();
+  if (now - warnWindow > 60000) {
+    warnWindow = now;
+    warned = 0;
+  }
+  if (++warned <= 20) console.warn(stamp(), ...a);
+  else if (warned === 21) console.warn(stamp(), '(more problems this minute not shown)');
+};
+
+/** Text from a request, safe to log (no line breaks or control characters). */
+const printable = (v, max) => String(v).replace(/[^\x20-\x7e]/g, '?').slice(0, max);
 
 // ---------------------------------------------------------------------------
-// Which destinations and pages are allowed
+// Addresses
 
-function ipv4Private(ip) {
+function ipv4Parts(ip) {
   const p = ip.split('.').map(Number);
-  if (p.length !== 4 || p.some((n) => !(n >= 0 && n <= 255))) return false;
-  return (
-    p[0] === 10 ||
-    p[0] === 127 ||
-    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-    (p[0] === 192 && p[1] === 168) ||
-    (p[0] === 169 && p[1] === 254) ||
-    (p[0] === 100 && p[1] >= 64 && p[1] <= 127)
-  );
+  return p.length === 4 && p.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? p : null;
 }
 
+/** Private network addresses (not loopback): where printers live. */
 function ipPrivate(ip) {
-  if (net.isIPv4(ip)) return ipv4Private(ip);
+  if (net.isIPv4(ip)) {
+    const p = ipv4Parts(ip);
+    if (!p) return false;
+    return (
+      p[0] === 10 ||
+      (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+      (p[0] === 192 && p[1] === 168) ||
+      (p[0] === 169 && p[1] === 254) ||
+      (p[0] === 100 && p[1] >= 64 && p[1] <= 127)
+    );
+  }
   if (net.isIPv6(ip)) {
-    const l = ip.toLowerCase();
-    if (l === '::1') return true;
+    const l = ip.toLowerCase().replace(/%.*$/, '');
     const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(l);
-    if (m) return ipv4Private(m[1]);
+    if (m) return ipPrivate(m[1]);
     return /^f[cd]/.test(l) || /^fe[89ab]/.test(l);
   }
   return false;
 }
 
-/** Resolves the host and checks that it's on the local network. */
-function resolvePrivate(host) {
+function ipLoopback(ip) {
+  if (net.isIPv4(ip)) return ip.startsWith('127.');
+  const l = String(ip).toLowerCase();
+  return l === '::1' || /^::ffff:127\./.test(l);
+}
+
+const destinationOk = (ip, cfg) => ipPrivate(ip) || (cfg.allowLoopback && ipLoopback(ip));
+
+/** Resolves the host and checks that it's on the local network; returns the address to use. */
+function resolvePrivate(host, cfg) {
   return new Promise((resolve, reject) => {
-    if (net.isIP(host)) {
-      return ipPrivate(host) ? resolve(host) : reject(new Error(`${host} isn't on the local network`));
+    const bare = host.replace(/^\[|\]$/g, '');
+    if (net.isIP(bare)) {
+      return destinationOk(bare, cfg) ? resolve(bare) : reject(new Error(`${host} isn't on the local network`));
     }
     dns.lookup(host, { all: true }, (err, addrs) => {
       if (err) return reject(new Error(`Can't find ${host}`));
-      const ok = addrs.find((a) => ipPrivate(a.address));
+      const ok = addrs.find((a) => destinationOk(a.address, cfg));
       if (!ok) return reject(new Error(`${host} isn't on the local network`));
       resolve(ok.address);
     });
   });
 }
 
-function originAllowed(origin, hostHeader, extra) {
-  if (!origin) return true; // not a browser page (curl, tests): it could reach the printers itself
-  if (origin === 'null') return false;
+// ---------------------------------------------------------------------------
+// Which pages may use the helper
+
+/**
+ * Whether the name in a Host header is one this helper answers to: an IP address,
+ * localhost, a .local name, this computer's name, or --allow-host. Any other name means a
+ * page whose domain was pointed at this computer (DNS rebinding): not the helper's own page.
+ */
+function hostNameOk(hostHeader, cfg) {
+  if (!hostHeader) return false;
+  let name;
+  try {
+    name = new URL(`http://${hostHeader}`).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  } catch {
+    return false;
+  }
+  if (net.isIP(name) || name === 'localhost' || /\.local$/.test(name)) return true;
+  const me = os.hostname().toLowerCase();
+  return name === me || name === `${me}.local` || cfg.hosts.includes(name);
+}
+
+function originAllowed(origin, hostHeader, cfg) {
+  if (origin === undefined) return true; // not a browser page (curl, tests): it could reach the printers itself
+  if (!origin || origin === 'null') return false;
   let u;
   try {
     u = new URL(origin);
   } catch {
     return false;
   }
-  if (DEFAULT_ORIGINS.includes(origin) || extra.includes(origin)) return true;
-  if (hostHeader && u.host === hostHeader) return true; // this helper's own page
-  return (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]') && /^https?:$/.test(u.protocol);
+  if (DEFAULT_ORIGINS.includes(origin) || cfg.origins.includes(origin)) return true;
+  // The helper's own page: same host as asked for, and a name the helper really has.
+  return (
+    u.protocol === 'http:' &&
+    !!hostHeader &&
+    u.host.toLowerCase() === String(hostHeader).toLowerCase() &&
+    hostNameOk(hostHeader, cfg)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -151,6 +239,7 @@ class Ws extends EventEmitter {
     this.socket = socket;
     this.buf = head && head.length ? Buffer.from(head) : Buffer.alloc(0);
     this.parts = [];
+    this.partsSize = 0;
     this.partOp = 0;
     this.closed = false;
     socket.setNoDelay(true);
@@ -165,11 +254,13 @@ class Ws extends EventEmitter {
     this.emit('close');
   }
   feed(d) {
+    if (this.closed) return;
     if (d.length) this.buf = this.buf.length ? Buffer.concat([this.buf, d]) : d;
     for (;;) {
       if (this.buf.length < 2) return;
       const b0 = this.buf[0];
       const b1 = this.buf[1];
+      if (b0 & 0x70) return this.close(1002); // no extensions, so no RSV bits
       let len = b1 & 0x7f;
       let o = 2;
       if (len === 126) {
@@ -179,13 +270,12 @@ class Ws extends EventEmitter {
       } else if (len === 127) {
         if (this.buf.length < 10) return;
         const big = this.buf.readBigUInt64BE(2);
-        if (big > BigInt(MAX_FRAME)) return this.fail(1009);
+        if (big > BigInt(MAX_MESSAGE)) return this.close(1009);
         len = Number(big);
         o = 10;
       }
-      const masked = (b1 & 0x80) !== 0;
-      if (!masked) return this.fail(1002); // browsers always mask
-      if (len > MAX_FRAME) return this.fail(1009);
+      if (!(b1 & 0x80)) return this.close(1002); // browsers always mask
+      if (len + this.partsSize > MAX_MESSAGE) return this.close(1009);
       if (this.buf.length < o + 4 + len) return;
       const mask = this.buf.subarray(o, o + 4);
       const data = Buffer.from(this.buf.subarray(o + 4, o + 4 + len));
@@ -196,34 +286,45 @@ class Ws extends EventEmitter {
     }
   }
   frame(fin, op, data) {
-    if (op === 0x8) {
-      this.send(data.subarray(0, 2), 0x8);
-      this.socket.end();
-      return this.gone();
+    if (op >= 0x8) {
+      if (!fin || data.length > 125) return this.close(1002);
+      if (op === 0x8) {
+        this.send(data.subarray(0, 2), 0x8);
+        this.socket.end();
+        return this.gone();
+      }
+      if (op === 0x9) this.send(data, 0xa);
+      return;
     }
-    if (op === 0x9) return void this.send(data, 0xa);
-    if (op === 0xa) return;
     if (op === 0x1 || op === 0x2) {
+      if (this.parts.length) return this.close(1002); // a new message inside a fragmented one
       this.partOp = op;
-      this.parts = [data];
-    } else if (op === 0x0) this.parts.push(data);
-    else return this.fail(1002);
+    } else if (op !== 0x0 || !this.parts.length) return this.close(1002);
+    this.parts.push(data);
+    this.partsSize += data.length;
     if (!fin) return;
     const msg = this.parts.length === 1 ? this.parts[0] : Buffer.concat(this.parts);
     this.parts = [];
-    if (this.partOp === 0x1) {
-      let m;
-      try {
-        m = JSON.parse(msg.toString('utf8'));
-      } catch {
-        return;
-      }
-      this.emit('json', m);
-    } else this.emit('binary', msg);
+    this.partsSize = 0;
+    try {
+      if (this.partOp === 0x1) {
+        let m;
+        try {
+          m = JSON.parse(msg.toString('utf8'));
+        } catch {
+          return;
+        }
+        if (m && typeof m === 'object') this.emit('json', m);
+      } else this.emit('binary', msg);
+    } catch (e) {
+      // A bug or bad input in one connection closes that connection, not the helper.
+      warn(`closing a connection after an error: ${e && e.message}`);
+      this.close(1011);
+    }
   }
   /** Returns false when the socket's buffer is full (wait for 'drain'). */
   send(data, op = 0x2) {
-    if (this.closed) return true;
+    if (this.closed || this.socket.destroyed) return true;
     const len = data.length;
     const head = len < 126 ? Buffer.alloc(2) : len < 65536 ? Buffer.alloc(4) : Buffer.alloc(10);
     head[0] = 0x80 | op;
@@ -253,14 +354,11 @@ class Ws extends EventEmitter {
     setTimeout(() => this.socket.destroy(), 2000).unref();
     this.gone();
   }
-  fail(code) {
-    this.close(code);
-  }
 }
 
 function upgrade(req, socket, head) {
   const key = req.headers['sec-websocket-key'];
-  if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') {
+  if (!key || !/^[A-Za-z0-9+/]{22}==$/.test(key) || (req.headers.upgrade || '').toLowerCase() !== 'websocket') {
     socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
     return null;
   }
@@ -273,59 +371,124 @@ function upgrade(req, socket, head) {
 }
 
 // ---------------------------------------------------------------------------
-// TCP / TLS relay
+// Connections per client
 
-/** FTPS: the TLS session of each login (group), resumed by its data connections. */
-const sessions = new Map();
-const sessionAge = new Map();
-setInterval(() => {
-  const old = Date.now() - 30 * 60 * 1000;
-  for (const [g, t] of sessionAge) if (t < old) (sessions.delete(g), sessionAge.delete(g));
-}, 60 * 1000).unref();
+const perClient = new Map();
+let total = 0;
+
+function claim(ip) {
+  const n = perClient.get(ip) || 0;
+  if (n >= MAX_PER_CLIENT || total >= MAX_TOTAL) return false;
+  perClient.set(ip, n + 1);
+  total++;
+  return true;
+}
+
+function release(ip) {
+  const n = (perClient.get(ip) || 1) - 1;
+  if (n > 0) perClient.set(ip, n);
+  else perClient.delete(ip);
+  total = Math.max(0, total - 1);
+}
+
+// ---------------------------------------------------------------------------
+// FTPS logins: a login (control connection) opens a group; its data connections may use
+// other ports on the same printer while it's open, and resume its TLS session.
+
+const groups = new Map();
+
+function openGroup(name, address, ip) {
+  if (groups.size >= MAX_GROUPS) {
+    for (const [k, g] of groups) if (g.open <= 0) groups.delete(k);
+    if (groups.size >= MAX_GROUPS) return null;
+  }
+  const g = { address, ip, open: 0, session: null };
+  groups.set(name, g);
+  return g;
+}
+
+function closeGroup(name, g) {
+  g.open--;
+  if (g.open <= 0) setTimeout(() => groups.get(name) === g && g.open <= 0 && groups.delete(name), 5000).unref();
+}
+
+// ---------------------------------------------------------------------------
+// TCP / TLS relay
 
 let nextId = 1;
 
-async function relay(ws, q, client) {
+async function relay(ws, q, client, cfg) {
   const id = nextId++;
   const host = q.get('host') || '';
   const port = Number(q.get('port'));
   const useTls = q.get('tls') === '1';
   const timeout = Math.min(Math.max(Number(q.get('timeout')) || 10000, 1000), 60000);
   const group = q.get('group') || '';
-  const label = `#${id} ${host}:${port}${useTls ? '' : ' (plain)'}${group ? ` [${group.slice(0, 18)}]` : ''}`;
-  if (!(port > 0 && port < 65536)) {
-    ws.json({ t: 'error', message: 'Bad port' });
-    return ws.close(1008);
-  }
+  const isNew = q.get('new') === '1';
+  const refuse = (message, quiet) => {
+    if (!quiet) warn(`#${id} ${printable(host, 60)}:${printable(q.get('port'), 8)}: refused, ${message} (asked by ${client.label})`);
+    ws.json({ t: 'error', message });
+    ws.close(1008);
+  };
+  if (!/^(\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9.:%-]{1,253})$/.test(host)) return refuse('Bad printer address');
+  if (!validPort(port)) return refuse('Bad port');
+  if (group && !/^[\w.-]{1,64}$/.test(group)) return refuse('Bad request');
+
   let address;
   try {
-    address = await resolvePrivate(host);
+    address = await resolvePrivate(host, cfg);
   } catch (e) {
-    warn(`${label}: refused, ${e.message} (asked by ${client})`);
-    ws.json({ t: 'error', message: e.message });
-    return ws.close(1008);
+    return refuse(e.message);
   }
   if (ws.closed) return;
+
+  // Which ports: the printers' own; FTPS data ports only for an open login of this client.
+  const control = useTls && cfg.ftpsPorts.includes(port) && !!group && isNew;
+  let g = group && !control ? groups.get(group) : undefined;
+  if (g && (g.address !== address || g.ip !== client.ip || g.open <= 0)) g = undefined;
+  const printerPort =
+    control ||
+    (useTls ? cfg.tlsPorts.includes(port) : cfg.tcpPorts.includes(port)) ||
+    cfg.extraPorts.includes(port) ||
+    cfg.anyPort;
+  if (!printerPort && !(g && port >= 1024)) {
+    return refuse(`Port ${port} isn't a printer port. Start the helper with --allow-port ${port} if you need it.`);
+  }
+  if (control) {
+    g = openGroup(group, address, client.ip);
+    if (!g) return refuse('Too many FTPS logins at once');
+  }
+
+  if (!claim(client.ip)) return refuse('Too many connections at once', true);
+  let released = false;
+  const done = () => {
+    if (!released) {
+      released = true;
+      release(client.ip);
+    }
+  };
+
+  const label = `#${id} ${host}:${port}${useTls ? '' : ' (plain)'}${group ? ` [${group.slice(0, 18)}]` : ''}`;
   const opts = { host: address, port, servername: net.isIP(host) ? undefined : host };
   let sock;
-  if (useTls) {
-    if (q.get('new') === '1') sessions.delete(group);
-    const session = group ? sessions.get(group) : undefined;
-    sock = tls.connect({
-      ...opts,
-      rejectUnauthorized: false,
-      ...(q.get('tls12') === '1' ? { maxVersion: 'TLSv1.2' } : {}),
-      ...(session ? { session } : {}),
-    });
-    if (group) {
-      sock.on('session', (s) => {
-        if (!sessions.has(group) || q.get('new') === '1') {
-          sessions.set(group, s);
-          sessionAge.set(group, Date.now());
-        }
+  try {
+    if (useTls) {
+      sock = tls.connect({
+        ...opts,
+        rejectUnauthorized: false,
+        ...(q.get('tls12') === '1' ? { maxVersion: 'TLSv1.2' } : {}),
+        ...(!control && g && g.session ? { session: g.session } : {}),
       });
-    }
-  } else sock = net.connect(opts);
+      if (control) {
+        sock.on('session', (s) => {
+          if (!g.session) g.session = s;
+        });
+      }
+    } else sock = net.connect(opts);
+  } catch (e) {
+    done();
+    return refuse(e.message);
+  }
   const started = Date.now();
   let open = false;
   const timer = setTimeout(() => {
@@ -337,14 +500,11 @@ async function relay(ws, q, client) {
   sock.once(useTls ? 'secureConnect' : 'connect', () => {
     clearTimeout(timer);
     open = true;
-    const reused = useTls ? sock.isSessionReused() : false;
-    if (useTls && group && !sessions.has(group)) {
-      const s = sock.getSession();
-      if (s) {
-        sessions.set(group, s);
-        sessionAge.set(group, Date.now());
-      }
+    if (control) {
+      g.open++;
+      if (!g.session) g.session = sock.getSession() || null;
     }
+    const reused = useTls ? sock.isSessionReused() : false;
     log(`${label}: open in ${Date.now() - started} ms${reused ? ', session resumed' : ''}`);
     ws.json({ t: 'open', reused });
     sock.on('data', (d) => {
@@ -363,6 +523,8 @@ async function relay(ws, q, client) {
   sock.on('close', () => {
     clearTimeout(timer);
     if (open) log(`${label}: closed`);
+    if (control && open) closeGroup(group, g);
+    done();
     ws.json({ t: 'closed' });
     ws.close(1000);
   });
@@ -374,11 +536,12 @@ async function relay(ws, q, client) {
     }
   });
   ws.on('json', (m) => {
-    if (m && m.t === 'end') sock.end();
+    if (m.t === 'end') sock.end();
   });
   ws.on('close', () => {
     clearTimeout(timer);
     sock.destroy();
+    done();
   });
 }
 
@@ -387,20 +550,19 @@ async function relay(ws, q, client) {
 
 const udpPorts = new Map();
 
-function udpSocket(port) {
+function udpSocket(port, cfg) {
   let u = udpPorts.get(port);
   if (u) return u;
   const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-  u = { sock, subs: new Set(), ready: false, error: null, groups: new Set() };
+  u = { sock, subs: new Set(), ready: false, groups: new Set() };
   udpPorts.set(port, u);
   sock.on('message', (msg, rinfo) => {
-    if (!ipPrivate(rinfo.address)) return;
+    if (!destinationOk(rinfo.address, cfg) || msg.length > MAX_DATAGRAM) return;
     const m = { t: 'msg', address: rinfo.address, port: rinfo.port, data: msg.toString('base64') };
     for (const ws of u.subs) ws.json(m);
   });
   sock.on('error', (e) => {
     warn(`UDP ${port}: ${e.message}`);
-    u.error = e.message;
     for (const ws of u.subs) ws.json({ t: 'error', message: `UDP ${port}: ${e.message}` });
     udpPorts.delete(port);
     try {
@@ -422,18 +584,18 @@ function udpSocket(port) {
   return u;
 }
 
-function udpRelay(ws, q) {
+function udpRelay(ws, q, cfg) {
   const port = Number(q.get('port'));
-  if (!(port > 0 && port < 65536)) {
-    ws.json({ t: 'error', message: 'Bad port' });
+  if (!cfg.udpPorts.includes(port)) {
+    ws.json({ t: 'error', message: `UDP port ${String(q.get('port')).slice(0, 8)} isn't the printers' port` });
     return ws.close(1008);
   }
-  const u = udpSocket(port);
+  const u = udpSocket(port, cfg);
   u.subs.add(ws);
   if (u.ready) ws.json({ t: 'ready' });
   ws.on('json', (m) => {
-    if (!m || !udpPorts.has(port)) return;
-    if (m.t === 'join' && typeof m.group === 'string' && !u.groups.has(m.group)) {
+    if (!udpPorts.has(port)) return;
+    if (m.t === 'join' && m.group === '239.255.255.250' && !u.groups.has(m.group)) {
       try {
         u.sock.addMembership(m.group);
         u.groups.add(m.group);
@@ -442,9 +604,16 @@ function udpRelay(ws, q) {
       }
     } else if (m.t === 'send' && typeof m.data === 'string') {
       const a = String(m.address || '');
-      const multicast = /^2(2[4-9]|3\d)\./.test(a);
-      if (!(ipPrivate(a) || a === '255.255.255.255' || multicast)) return;
-      u.sock.send(Buffer.from(m.data, 'base64'), Number(m.port), a, () => {});
+      const to = Number(m.port);
+      const ok = destinationOk(a, cfg) || a === '255.255.255.255' || a === '239.255.255.250';
+      if (!cfg.udpSendPorts.includes(to) || !ok) return;
+      const data = Buffer.from(m.data.slice(0, MAX_DATAGRAM * 2), 'base64');
+      if (!data.length || data.length > MAX_DATAGRAM) return;
+      try {
+        u.sock.send(data, to, a, () => {});
+      } catch (e) {
+        log(`UDP ${port}: send to ${a}:${to} failed: ${e.message}`);
+      }
     }
   });
   ws.on('close', () => {
@@ -526,19 +695,31 @@ function webFiles(dir) {
   return null;
 }
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  // Other sites can't show the app in a frame and trick clicks onto its buttons.
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+};
+
+function reply(res, status, type, body, extra = {}) {
+  res.writeHead(status, { 'Content-Type': type, ...SECURITY_HEADERS, ...extra });
+  res.end(body);
+}
+
 function serveStatic(web, req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return reply(res, 405, 'text/plain', 'Method not allowed');
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/' || url.pathname === '/bamlan') {
-    res.writeHead(302, { Location: '/bamlan/' });
-    return res.end();
+    return reply(res, 302, 'text/plain', '', { Location: '/bamlan/' });
   }
-  if (!url.pathname.startsWith('/bamlan/')) {
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
-    return res.end('Not found');
-  }
+  if (!url.pathname.startsWith('/bamlan/')) return reply(res, 404, 'text/plain', 'Not found');
   if (!web) {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return res.end(
+    return reply(
+      res,
+      200,
+      'text/html; charset=utf-8',
       `<!doctype html><meta charset="utf-8"><title>BamLan helper</title><body style="font-family:sans-serif;max-width:36em;margin:3em auto;line-height:1.5">` +
         `<h1>BamLan helper ${VERSION}</h1><p>It's running. Open <a href="https://protofox.at/bamlan">protofox.at/bamlan</a> to control your printers through it.</p>`,
     );
@@ -547,27 +728,30 @@ function serveStatic(web, req, res) {
   try {
     rel = decodeURIComponent(url.pathname.slice('/bamlan/'.length));
   } catch {
-    rel = '';
+    return reply(res, 400, 'text/plain', 'Bad request');
   }
+  if (/[\\\0]/.test(rel) || rel.length > 512) return reply(res, 400, 'text/plain', 'Bad request');
   rel = path.posix.normalize('/' + rel).slice(1);
   const candidates = [rel, rel ? `${rel}.html` : '', rel ? `${rel.replace(/\/$/, '')}/index.html` : '', 'index.html'].filter(Boolean);
   for (const c of candidates) {
     let body = null;
     if (web.kind === 'zip') body = web.files.get(c) || null;
     else {
-      const f = path.join(web.dir, c);
-      if (f.startsWith(web.dir) && fs.existsSync(f) && fs.statSync(f).isFile()) body = fs.readFileSync(f);
+      const f = path.resolve(web.dir, c);
+      if (!f.startsWith(web.dir + path.sep)) continue;
+      try {
+        if (fs.statSync(f).isFile()) body = fs.readFileSync(f);
+      } catch {
+        // not there
+      }
     }
     if (!body) continue;
     const type = TYPES[path.extname(c)] || 'application/octet-stream';
-    res.writeHead(200, {
-      'Content-Type': type,
+    return reply(res, 200, type, req.method === 'HEAD' ? '' : body, {
       'Cache-Control': /\/_expo\/static\//.test('/' + c) ? 'public, max-age=31536000, immutable' : 'no-cache',
     });
-    return res.end(body);
   }
-  res.writeHead(404, { 'Content-Type': 'text/plain' });
-  res.end('Not found');
+  reply(res, 404, 'text/plain', 'Not found');
 }
 
 // ---------------------------------------------------------------------------
@@ -575,35 +759,40 @@ function serveStatic(web, req, res) {
 function start(opts = {}) {
   const o = { ...parseArgs([]), ...opts };
   QUIET = !!o.quiet;
+  const cfg = {
+    origins: o.origins || [],
+    hosts: (o.hosts || []).map((h) => String(h).toLowerCase()),
+    extraPorts: (o.ports || []).filter(validPort),
+    allowLoopback: !!o.allowLoopback,
+    // Tests only: their servers run on random ports.
+    anyPort: !!o.anyPort,
+    tlsPorts: o.tlsPorts || TLS_PORTS,
+    tcpPorts: o.tcpPorts || TCP_PORTS,
+    ftpsPorts: o.ftpsPorts || FTPS_PORTS,
+    udpPorts: o.udpPorts || UDP_LISTEN_PORTS,
+    udpSendPorts: o.udpSendPorts || UDP_SEND_PORTS,
+  };
   const web = webFiles(o.web);
-  const server = http.createServer((req, res) => serveStatic(web, req, res));
-  server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url, 'http://x');
-    const origin = req.headers.origin;
-    const client = `${origin || 'no origin'} from ${socket.remoteAddress}`;
-    if (url.pathname !== '/bridge') {
-      socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
-      return;
-    }
-    if (!originAllowed(origin, req.headers.host, o.origins)) {
-      warn(`refused a page from ${origin} (start with --allow-origin ${origin} to allow it)`);
-      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
-      return;
-    }
-    const ws = upgrade(req, socket, head);
-    if (!ws) return;
-    const q = url.searchParams;
-    const op = q.get('op');
-    if (op === 'info') {
-      ws.json({ t: 'info', app: 'bamlan-bridge', version: VERSION, protocol: PROTOCOL, name: os.hostname(), web: !!web });
-      ws.close(1000);
-    } else if (op === 'tcp') void relay(ws, q, client);
-    else if (op === 'udp') udpRelay(ws, q);
-    else {
-      ws.json({ t: 'error', message: `Unknown request ${op}` });
-      ws.close(1008);
+  const server = http.createServer((req, res) => {
+    try {
+      serveStatic(web, req, res);
+    } catch (e) {
+      warn(`request ${String(req.url).slice(0, 80)}: ${e.message}`);
+      if (!res.headersSent) reply(res, 500, 'text/plain', 'Error');
+      else res.end();
     }
   });
+  server.headersTimeout = 20000;
+  server.requestTimeout = 30000;
+  server.on('upgrade', (req, socket, head) => {
+    try {
+      handleUpgrade(req, socket, head, cfg, web);
+    } catch (e) {
+      warn(`connection: ${e.message}`);
+      socket.destroy();
+    }
+  });
+  server.on('clientError', (_e, socket) => socket.destroy());
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(o.port, o.host, () => {
@@ -614,6 +803,40 @@ function start(opts = {}) {
       resolve(server);
     });
   });
+}
+
+function handleUpgrade(req, socket, head, cfg, web) {
+  socket.on('error', () => {});
+  const url = new URL(req.url, 'http://x');
+  const origin = req.headers.origin;
+  if (url.pathname !== '/bridge') {
+    socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+    return;
+  }
+  if (!originAllowed(origin, req.headers.host, cfg)) {
+    warn(`refused a page from ${printable(origin, 100)} asking for ${printable(req.headers.host, 100)}`);
+    socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    return;
+  }
+  const ws = upgrade(req, socket, head);
+  if (!ws) return;
+  const ip = socket.remoteAddress || '?';
+  const client = { ip, label: `${printable(origin || 'no origin', 100)} from ${ip}` };
+  const q = url.searchParams;
+  const op = q.get('op');
+  if (op === 'info') {
+    ws.json({ t: 'info', app: 'bamlan-bridge', version: VERSION, protocol: PROTOCOL, name: os.hostname(), web: !!web });
+    ws.close(1000);
+  } else if (op === 'tcp') {
+    relay(ws, q, client, cfg).catch((e) => {
+      warn(`relay: ${e.message}`);
+      ws.close(1011);
+    });
+  } else if (op === 'udp') udpRelay(ws, q, cfg);
+  else {
+    ws.json({ t: 'error', message: 'Unknown request' });
+    ws.close(1008);
+  }
 }
 
 function lanAddresses(port) {
@@ -633,6 +856,8 @@ if (require.main === module) {
     console.log(VERSION);
     process.exit(0);
   }
+  // Last line of defence: log and keep serving the other connections.
+  process.on('uncaughtException', (e) => warn(`unexpected error: ${e && e.stack}`));
   start(o).catch((e) => {
     console.error(
       e.code === 'EADDRINUSE' ? `Port ${o.port} is in use. Is the helper already running? (--port to pick another)` : e.message,
@@ -641,4 +866,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { start, originAllowed, ipPrivate, unzip, VERSION };
+module.exports = { start, originAllowed, hostNameOk, ipPrivate, ipLoopback, unzip, VERSION };

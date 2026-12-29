@@ -94,10 +94,17 @@ jobs:
         run: |
           NODE_V=$(node -v)
           mkdir -p node-bin
-          curl -fsSL "https://nodejs.org/dist/$NODE_V/win-x64/node.exe" -o node-bin/node-win-x64.exe
-          curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-arm64.tar.xz" \
-            | tar -xJ -C node-bin --strip-components=2 "node-$NODE_V-linux-arm64/bin/node"
-          mv node-bin/node node-bin/node-linux-arm64
+          cd node-bin
+          # The Node runtimes inside the helper, checked against Node's published checksums.
+          curl -fsSL "https://nodejs.org/dist/$NODE_V/SHASUMS256.txt" -o SHASUMS256.txt
+          curl -fsSL "https://nodejs.org/dist/$NODE_V/win-x64/node.exe" -o node.exe
+          curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-arm64.tar.xz" -o "node-$NODE_V-linux-arm64.tar.xz"
+          grep -E " (win-x64/node.exe|node-$NODE_V-linux-arm64.tar.xz)$" SHASUMS256.txt \
+            | sed "s# win-x64/node.exe# node.exe#" | sha256sum -c -
+          mv node.exe node-win-x64.exe
+          tar -xJf "node-$NODE_V-linux-arm64.tar.xz" --strip-components=2 "node-$NODE_V-linux-arm64/bin/node"
+          mv node node-linux-arm64
+          cd ..
           cp "$(command -v node)" node-bin/node-linux-x64
           node bridge/build.mjs web-demo helper "$V" \
             "node-bin/node-win-x64.exe=bamlan-bridge-$V-windows-x64.exe" \

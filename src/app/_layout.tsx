@@ -10,7 +10,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
-import { AppState, Platform, View } from 'react-native';
+import { AppState, Platform, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IncomingFiles } from '@/components/IncomingFiles';
@@ -25,7 +25,33 @@ import { C, themedStyles, useTheme } from '@/theme/tokens';
 const appearance = loadAppearance();
 const notifySettings = loadNotifySettings();
 
+/**
+ * Browser version: another site could show BamLan in a hidden frame and trick clicks onto
+ * its buttons (GitHub Pages can't send the header that forbids that), so it only runs as
+ * the page itself.
+ */
+const framed = (() => {
+  try {
+    return Platform.OS === 'web' && typeof window !== 'undefined' && window.top !== window.self;
+  } catch {
+    return true;
+  }
+})();
+
 export default function RootLayout() {
+  if (framed) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: '#1B1A20' }}>
+        <Text style={{ color: '#EFE6DA', fontSize: 16, textAlign: 'center' }}>
+          BamLan only runs in its own tab. Open protofox.at/bamlan directly.
+        </Text>
+      </View>
+    );
+  }
+  return <App />;
+}
+
+function App() {
   const [fontsLoaded] = useFonts({
     Barlow_400Regular,
     Barlow_500Medium,
